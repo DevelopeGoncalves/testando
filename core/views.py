@@ -590,9 +590,51 @@ def producao_anbima(request):
 
 @login_required
 def producao_anbima_2027(request):
-    """ANBIMA 2027: novo processamento (3 arquivos) - ainda em construção."""
+    """ANBIMA 2027: novo processamento com 3 arquivos (Relatório Cliente, PPRVEIMPLN e Prev Movimentação).
+    O processamento fica em core/anbima_2027.py (separado do 2026, que é core/anbima.py)."""
     if not _acesso_anbima(request):
         return redirect('home')
+
+    # Depois do download, a tela busca aqui o texto de conferência do processamento.
+    if request.method == 'GET' and request.GET.get('log') == '1':
+        return JsonResponse({'log': request.session.pop('anbima_2027_log', '')})
+
+    if request.method == 'POST':
+        from io import BytesIO
+        from . import anbima_2027
+
+        relatorio = request.FILES.get('arquivo_relatorio')
+        pprveimpln = request.FILES.get('arquivo_pprveimpln')
+        prev = request.FILES.get('arquivo_prev')
+        if not (relatorio and pprveimpln and prev):
+            messages.error(request, 'Envie os 3 arquivos: Relatório Cliente, PPRVEIMPLN e Prev Movimentação.')
+            return redirect('producao_anbima_2027')
+
+        data_limite = None
+        data_corte_str = request.POST.get('data_corte', '').strip()
+        if data_corte_str:
+            try:
+                data_limite = datetime.strptime(data_corte_str, '%Y-%m-%d').date()
+            except ValueError:
+                messages.error(request, 'Data de corte inválida.')
+                return redirect('producao_anbima_2027')
+
+        buffer = BytesIO()
+        resultado = {}
+        ok = anbima_2027.processar_arquivo(relatorio, pprveimpln, data_limite, prev, saida=buffer, resultado=resultado)
+        if not ok:
+            return render(request, 'core/producao/processamentos/anbima_2027.html', {'log_erro': resultado.get('log', '')})
+
+        request.session['anbima_2027_log'] = resultado.get('log', '')
+        registrar_auditoria_backend(usuario=request.user, acao="Exportou", detalhe="Processamento ANBIMA 2027")
+        buffer.seek(0)
+        response = HttpResponse(
+            buffer.read(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        )
+        response['Content-Disposition'] = f'attachment; filename="{resultado["nome_arquivo"]}"'
+        return response
+
     return render(request, 'core/producao/processamentos/anbima_2027.html')
 
 

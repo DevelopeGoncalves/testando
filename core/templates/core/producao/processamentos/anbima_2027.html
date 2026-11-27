@@ -15,12 +15,137 @@
 {% endblock %}
 
 {% block content %}
+<!-- carregamento -->
+<div id="loadingOverlay" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.7); z-index: 9999; align-items: center; justify-content: center; flex-direction: column; color: white;">
+    <div class="spinner-border" style="width: 4rem; height: 4rem;" role="status">
+        <span class="visually-hidden">Carregando...</span>
+    </div>
+    <h4 class="mt-4 fw-bold">Processando arquivos...</h4>
+    <p>Isso pode levar alguns instantes. Por favor, aguarde.</p>
+</div>
+
 <div class="container-fluid pt-3">
-    <h4 class="text-secondary border-bottom pb-2"><i class="fas fa-cog"></i> ANBIMA 2027</h4>
-    <div class="text-center text-muted py-5">
-        <i class="fas fa-tools fa-3x mb-3 ignorar-icone-global text-muted"></i>
-        <h5 class="fw-bold">Em construção</h5>
-        <p class="mb-0">Este processamento (3 arquivos) ainda será disponibilizado.</p>
+    <div class="row justify-content-center">
+        <div class="col-lg-7 col-md-10">
+
+            {% if log_erro %}
+            <div class="alert alert-danger shadow-sm">
+                <strong><i class="fas fa-exclamation-triangle"></i> Não foi possível processar.</strong>
+                <pre class="mb-0 mt-2" style="white-space: pre-wrap; font-size: .85rem;">{{ log_erro }}</pre>
+            </div>
+            {% endif %}
+
+            <div class="card border-0 shadow-sm" style="border-top: 4px solid #6f42c1 !important;">
+                <div class="card-body p-4">
+                    <h5 class="fw-bold mb-1" style="color: #6f42c1;">
+                        <i class="fas fa-file-invoice-dollar me-2"></i> ANBIMA 2027 - Processamento com 3 arquivos
+                    </h5>
+                    <p class="text-muted small mb-4">
+                        Envie as 3 planilhas. O sistema devolve o arquivo ANBIMA com as abas
+                        <b>VOLUME E CONTAS PF</b>, <b>DETALHE DO ATIVO</b>, <b>CAPTAÇÃO LÍQUIDA</b> e <b>DETALHAMENTO DOS CLIENTES</b>.
+                    </p>
+
+                    <form method="post" enctype="multipart/form-data" id="formUpload">
+                        {% csrf_token %}
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">1. Relatório Cliente (planilha base)</label>
+                            <input class="form-control" type="file" name="arquivo_relatorio" accept=".xls,.xlsx" required>
+                            <div class="form-text">Colunas usadas: CPF, Certificado, Fundo, Reserva, Data de contratacao, Cidade e UF.</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">2. PPRVEIMPLN (tipo de contribuição e dados bancários)</label>
+                            <input class="form-control" type="file" name="arquivo_pprveimpln" accept=".xls,.xlsx" required>
+                            <div class="form-text">Cruza pelo CERTIFICADO. O cabeçalho deve estar na linha 7 da planilha.</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">3. Prev Movimentação (aba CAPTAÇÃO LÍQUIDA)</label>
+                            <input class="form-control" type="file" name="arquivo_prev" accept=".xls,.xlsx" required>
+                            <div class="form-text">Entram só os movimentos do mês anterior à data de corte (Entrada = APL + TEE; Saída = RES + TES).</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Data de corte (opcional)</label>
+                            <div class="col-12 col-sm-6 col-md-5">
+                                <input class="form-control" type="date" name="data_corte" value="{% now 'Y-m-01' %}">
+                            </div>
+                            <div class="form-text mt-2">
+                                Contratações a partir dessa data não entram no processamento. O arquivo é nomeado com o mês anterior à data.<br>
+                                Deixe em branco para remover apenas o mês atual.
+                            </div>
+                        </div>
+
+                        <div class="text-end">
+                            <button type="submit" class="btn fw-bold text-white" style="background-color: #6f42c1;">
+                                <i class="fas fa-cogs"></i> Processar e Exportar
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Conferência do último processamento (aparece depois do download) -->
+            <div id="boxLog" class="card border-0 shadow-sm mt-3" style="display:none;">
+                <div class="card-body p-3">
+                    <h6 class="fw-bold text-secondary"><i class="fas fa-clipboard-check"></i> Conferência do processamento</h6>
+                    <pre id="txtLog" class="mb-0" style="white-space: pre-wrap; font-size: .8rem; max-height: 420px; overflow:auto;"></pre>
+                </div>
+            </div>
+        </div>
     </div>
 </div>
+
+<script>
+    document.addEventListener("DOMContentLoaded", function() {
+        var form = document.getElementById('formUpload');
+        var overlay = document.getElementById('loadingOverlay');
+
+        form.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            overlay.style.display = 'flex';
+            var formData = new FormData(form);
+            try {
+                const response = await fetch(window.location.pathname, { method: 'POST', body: formData });
+                const contentType = response.headers.get('Content-Type') || '';
+                const ehPlanilha = contentType.indexOf('spreadsheetml') !== -1;
+
+                // Se não veio a planilha (erro de validação), mostra a página de erro devolvida pelo servidor.
+                if (!response.ok || !ehPlanilha) {
+                    const html = await response.text();
+                    document.open(); document.write(html); document.close();
+                    return;
+                }
+
+                let filename = "ANBIMA_2027.xlsx";
+                let disposition = response.headers.get('Content-Disposition');
+                if (disposition && disposition.indexOf('attachment') !== -1) {
+                    let matches = /filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/.exec(disposition);
+                    if (matches != null && matches[1]) filename = matches[1].replace(/['"]/g, '');
+                }
+                const blob = await response.blob();
+                let url = window.URL.createObjectURL(blob);
+                let a = document.createElement('a');
+                a.href = url; a.download = filename;
+                document.body.appendChild(a); a.click(); a.remove();
+                window.URL.revokeObjectURL(url);
+
+                // Texto de conferência (totais, avisos, fundos sem CNPJ/código ANBIMA...)
+                const r = await fetch(window.location.pathname + '?log=1');
+                const dados = await r.json();
+                if (dados.log) {
+                    document.getElementById('txtLog').textContent = dados.log;
+                    document.getElementById('boxLog').style.display = '';
+                    document.getElementById('boxLog').scrollIntoView({ behavior: 'smooth' });
+                }
+            } catch (error) {
+                console.error(error);
+                alert("Ocorreu um erro durante o processamento. Verifique se as planilhas estão no formato correto.");
+            } finally {
+                overlay.style.display = 'none';
+            }
+        });
+    });
+</script>
 {% endblock %}
