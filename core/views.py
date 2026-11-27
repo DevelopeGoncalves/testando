@@ -572,6 +572,30 @@ def producao_processamentos(request):
     })
 
 
+def _acesso_anbima(request):
+    user = request.user
+    if user.is_superuser or (hasattr(user, 'perfil') and user.perfil.prod_proc_anbima > 0):
+        return True
+    messages.error(request, 'Acesso Negado.')
+    return False
+
+
+@login_required
+def producao_anbima(request):
+    """Card ANBIMA: escolhe o processamento (ANBIMA 2026 = atual, ANBIMA 2027 = novo)."""
+    if not _acesso_anbima(request):
+        return redirect('home')
+    return render(request, 'core/producao/processamentos/anbima_escolha.html')
+
+
+@login_required
+def producao_anbima_2027(request):
+    """ANBIMA 2027: novo processamento (3 arquivos) - ainda em construção."""
+    if not _acesso_anbima(request):
+        return redirect('home')
+    return render(request, 'core/producao/processamentos/anbima_2027.html')
+
+
 @login_required
 def producao_anbima_import(request):
 

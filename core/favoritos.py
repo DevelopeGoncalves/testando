@@ -43,7 +43,9 @@ CATALOGO_FAVORITOS = [
     {'chave': 'baseproc_ramos', 'aba': 'Base > Processamentos', 'titulo': 'Importar Ramos', 'subtitulo': 'Atualizar grupos e ramos', 'icone': 'fas fa-upload', 'rota': 'base_processamentos', 'query': '?abrir=modalImportarRamos', 'permissao': 'base_proc_ramos'},
 
     # ---- Produção > Processamentos ----
-    {'chave': 'prodproc_anbima', 'aba': 'Produção > Processamentos', 'titulo': 'ANBIMA', 'subtitulo': 'Processar planilha de previdência (ANBIMA)', 'icone': 'fas fa-cog', 'rota': 'producao_anbima_import', 'permissao': 'prod_proc_anbima'},
+    {'chave': 'prodproc_anbima', 'aba': 'Produção > Processamentos', 'titulo': 'ANBIMA', 'subtitulo': 'Escolher o processamento (2026 ou 2027)', 'icone': 'fas fa-cog', 'rota': 'producao_anbima', 'permissao': 'prod_proc_anbima'},
+    {'chave': 'prodproc_anbima_2026', 'aba': 'Produção > Processamentos > ANBIMA', 'titulo': 'ANBIMA 2026', 'subtitulo': 'Processar planilha de previdência (ANBIMA)', 'icone': 'fas fa-cog', 'rota': 'producao_anbima_import', 'permissao': 'prod_proc_anbima'},
+    {'chave': 'prodproc_anbima_2027', 'aba': 'Produção > Processamentos > ANBIMA', 'titulo': 'ANBIMA 2027', 'subtitulo': 'Novo processamento (3 arquivos)', 'icone': 'fas fa-cog', 'rota': 'producao_anbima_2027', 'permissao': 'prod_proc_anbima'},
     {'chave': 'prodproc_habitacional', 'aba': 'Produção > Processamentos', 'titulo': 'Habitacional', 'subtitulo': 'Enviar planilha de dados', 'icone': 'fas fa-cog', 'rota': 'producao_habitacional_import', 'permissao': 'prod_proc_habitacional'},
     {'chave': 'prodproc_odonto', 'aba': 'Produção > Processamentos', 'titulo': 'Odonto', 'subtitulo': 'Enviar planilha de dados', 'icone': 'fas fa-cog', 'rota': 'producao_odonto_import', 'permissao': 'prod_proc_odonto'},
 
