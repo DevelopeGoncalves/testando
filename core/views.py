@@ -595,10 +595,6 @@ def producao_anbima_2027(request):
     if not _acesso_anbima(request):
         return redirect('home')
 
-    # Depois do download, a tela busca aqui o texto de conferência do processamento.
-    if request.method == 'GET' and request.GET.get('log') == '1':
-        return JsonResponse({'log': request.session.pop('anbima_2027_log', '')})
-
     if request.method == 'POST':
         from io import BytesIO
         from . import anbima_2027
@@ -625,7 +621,6 @@ def producao_anbima_2027(request):
         if not ok:
             return render(request, 'core/producao/processamentos/anbima_2027.html', {'log_erro': resultado.get('log', '')})
 
-        request.session['anbima_2027_log'] = resultado.get('log', '')
         registrar_auditoria_backend(usuario=request.user, acao="Exportou", detalhe="Processamento ANBIMA 2027")
         buffer.seek(0)
         response = HttpResponse(

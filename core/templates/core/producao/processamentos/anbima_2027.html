@@ -16,12 +16,16 @@
 
 {% block content %}
 <!-- carregamento -->
-<div id="loadingOverlay" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.7); z-index: 9999; align-items: center; justify-content: center; flex-direction: column; color: white;">
+<div id="loadingOverlay" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.75); z-index: 9999; align-items: center; justify-content: center; flex-direction: column; color: white; text-align: center; padding: 0 20px;">
     <div class="spinner-border" style="width: 4rem; height: 4rem;" role="status">
         <span class="visually-hidden">Carregando...</span>
     </div>
-    <h4 class="mt-4 fw-bold">Processando arquivos...</h4>
-    <p>Isso pode levar alguns instantes. Por favor, aguarde.</p>
+    <h4 class="mt-4 fw-bold" id="loadingTitulo">Enviando arquivos...</h4>
+    <div class="progress mt-2" style="width: min(420px, 90%); height: 12px;">
+        <div id="loadingBarra" class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%; background-color: #6f42c1;"></div>
+    </div>
+    <p class="mt-3 mb-1" id="loadingTexto">Planilhas grandes demoram um pouco. Não feche nem recarregue esta página.</p>
+    <p class="small opacity-75">Aguarde terminar antes de enviar outros arquivos.</p>
 </div>
 
 <div class="container-fluid pt-3">
@@ -86,13 +90,6 @@
                 </div>
             </div>
 
-            <!-- Conferência do último processamento (aparece depois do download) -->
-            <div id="boxLog" class="card border-0 shadow-sm mt-3" style="display:none;">
-                <div class="card-body p-3">
-                    <h6 class="fw-bold text-secondary"><i class="fas fa-clipboard-check"></i> Conferência do processamento</h6>
-                    <pre id="txtLog" class="mb-0" style="white-space: pre-wrap; font-size: .8rem; max-height: 420px; overflow:auto;"></pre>
-                </div>
-            </div>
         </div>
     </div>
 </div>
@@ -101,50 +98,71 @@
     document.addEventListener("DOMContentLoaded", function() {
         var form = document.getElementById('formUpload');
         var overlay = document.getElementById('loadingOverlay');
+        var titulo = document.getElementById('loadingTitulo');
+        var texto = document.getElementById('loadingTexto');
+        var barra = document.getElementById('loadingBarra');
+        var enviando = false;
 
-        form.addEventListener('submit', async function(e) {
+        function mostrar(sim) {
+            overlay.style.display = sim ? 'flex' : 'none';
+            enviando = sim;
+            form.querySelectorAll('input, button').forEach(function (el) { el.disabled = sim; });
+        }
+
+        form.addEventListener('submit', function(e) {
             e.preventDefault();
-            overlay.style.display = 'flex';
-            var formData = new FormData(form);
-            try {
-                const response = await fetch(window.location.pathname, { method: 'POST', body: formData });
-                const contentType = response.headers.get('Content-Type') || '';
-                const ehPlanilha = contentType.indexOf('spreadsheetml') !== -1;
+            if (enviando) return;
+            var formData = new FormData(form);   // lê os arquivos antes de travar os campos
+            titulo.textContent = 'Enviando arquivos...';
+            barra.style.width = '0%';
+            texto.textContent = 'Planilhas grandes demoram um pouco. Não feche nem recarregue esta página.';
+            mostrar(true);
 
-                // Se não veio a planilha (erro de validação), mostra a página de erro devolvida pelo servidor.
-                if (!response.ok || !ehPlanilha) {
-                    const html = await response.text();
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', window.location.pathname);
+            xhr.responseType = 'blob';
+
+            // Etapa 1: envio dos arquivos (com porcentagem)
+            xhr.upload.onprogress = function (ev) {
+                if (!ev.lengthComputable) return;
+                var pct = Math.round(ev.loaded / ev.total * 100);
+                barra.style.width = pct + '%';
+                titulo.textContent = 'Enviando arquivos... ' + pct + '%';
+            };
+            // Etapa 2: o servidor processa
+            xhr.upload.onload = function () {
+                barra.style.width = '100%';
+                titulo.textContent = 'Processando as planilhas...';
+                texto.textContent = 'Isso pode levar alguns minutos. O download começa sozinho quando terminar.';
+            };
+
+            xhr.onload = async function () {
+                var tipo = xhr.getResponseHeader('Content-Type') || '';
+                // Se não veio a planilha (erro de validação), mostra a página de erro do servidor.
+                if (xhr.status !== 200 || tipo.indexOf('spreadsheetml') === -1) {
+                    var html = await xhr.response.text();
                     document.open(); document.write(html); document.close();
                     return;
                 }
-
-                let filename = "ANBIMA_2027.xlsx";
-                let disposition = response.headers.get('Content-Disposition');
+                var filename = "ANBIMA_2027.xlsx";
+                var disposition = xhr.getResponseHeader('Content-Disposition');
                 if (disposition && disposition.indexOf('attachment') !== -1) {
-                    let matches = /filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/.exec(disposition);
-                    if (matches != null && matches[1]) filename = matches[1].replace(/['"]/g, '');
+                    var m = /filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/.exec(disposition);
+                    if (m != null && m[1]) filename = m[1].replace(/['"]/g, '');
                 }
-                const blob = await response.blob();
-                let url = window.URL.createObjectURL(blob);
-                let a = document.createElement('a');
+                var url = window.URL.createObjectURL(xhr.response);
+                var a = document.createElement('a');
                 a.href = url; a.download = filename;
                 document.body.appendChild(a); a.click(); a.remove();
                 window.URL.revokeObjectURL(url);
-
-                // Texto de conferência (totais, avisos, fundos sem CNPJ/código ANBIMA...)
-                const r = await fetch(window.location.pathname + '?log=1');
-                const dados = await r.json();
-                if (dados.log) {
-                    document.getElementById('txtLog').textContent = dados.log;
-                    document.getElementById('boxLog').style.display = '';
-                    document.getElementById('boxLog').scrollIntoView({ behavior: 'smooth' });
-                }
-            } catch (error) {
-                console.error(error);
+                mostrar(false);
+                form.reset();
+            };
+            xhr.onerror = function () {
+                mostrar(false);
                 alert("Ocorreu um erro durante o processamento. Verifique se as planilhas estão no formato correto.");
-            } finally {
-                overlay.style.display = 'none';
-            }
+            };
+            xhr.send(formData);
         });
     });
 </script>
