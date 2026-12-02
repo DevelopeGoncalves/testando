@@ -1,6 +1,6 @@
 {% extends 'core/layout.html' %}
 
-{% block title %}ANBIMA 2027{% endblock %}
+{% block title %}ANBIMA{% endblock %}
 
 {% block breadcrumb %}
     <span style="font-size: 1rem; font-weight: normal;">
@@ -10,7 +10,7 @@
         <span class="text-primary text-decoration-none">/</span>
         <a href="{% url 'producao_anbima' %}" class="text-primary text-decoration-none">ANBIMA</a>
         <span class="text-primary text-decoration-none">/</span>
-        <span class="text-primary text-decoration-none">2027</span>
+        <span class="text-primary text-decoration-none"></span>
     </span>
 {% endblock %}
 
@@ -43,18 +43,17 @@
             <div class="card border-0 shadow-sm" style="border-top: 4px solid #6f42c1 !important;">
                 <div class="card-body p-4">
                     <h5 class="fw-bold mb-1" style="color: #6f42c1;">
-                        <i class="fas fa-file-invoice-dollar me-2"></i> ANBIMA 2027 - Processamento com 3 arquivos
+                        <i class="fas fa-file-invoice-dollar me-2"></i> Processamento ANBIMA
                     </h5>
                     <p class="text-muted small mb-4">
-                        Envie as 3 planilhas. O sistema devolve o arquivo ANBIMA com as abas
-                        <b>VOLUME E CONTAS PF</b>, <b>DETALHE DO ATIVO</b>, <b>CAPTAÇÃO LÍQUIDA</b> e <b>DETALHAMENTO DOS CLIENTES</b>.
+                        Envie as 3 planilhas e o sistema devolve o arquivo ANBIMA.
                     </p>
 
                     <form method="post" enctype="multipart/form-data" id="formUpload">
                         {% csrf_token %}
 
                         <div class="mb-3">
-                            <label class="form-label fw-bold">1. Relatório Cliente (planilha base)</label>
+                            <label class="form-label fw-bold">1. Planilha Relatório Cliente (planilha base)</label>
                             <input class="form-control" type="file" name="arquivo_relatorio" accept=".xls,.xlsx" required>
                             <div class="carga-arquivo mt-2" style="display:none;">
                                 <div class="d-flex justify-content-between small"><span class="carga-texto">Carregando arquivo...</span><span class="carga-pct fw-bold">0%</span></div>
@@ -64,7 +63,7 @@
                         </div>
 
                         <div class="mb-3">
-                            <label class="form-label fw-bold">2. PPRVEIMPLN (tipo de contribuição e dados bancários)</label>
+                            <label class="form-label fw-bold">2. Planilha PPRVEIMPLN (forma de pagamento)</label>
                             <input class="form-control" type="file" name="arquivo_pprveimpln" accept=".xls,.xlsx" required>
                             <div class="carga-arquivo mt-2" style="display:none;">
                                 <div class="d-flex justify-content-between small"><span class="carga-texto">Carregando arquivo...</span><span class="carga-pct fw-bold">0%</span></div>
@@ -74,7 +73,7 @@
                         </div>
 
                         <div class="mb-3">
-                            <label class="form-label fw-bold">3. Prev Movimentação (aba CAPTAÇÃO LÍQUIDA)</label>
+                            <label class="form-label fw-bold">3. Planilha Prev Movimentação (total de entradas e saídas)</label>
                             <input class="form-control" type="file" name="arquivo_prev" accept=".xls,.xlsx" required>
                             <div class="carga-arquivo mt-2" style="display:none;">
                                 <div class="d-flex justify-content-between small"><span class="carga-texto">Carregando arquivo...</span><span class="carga-pct fw-bold">0%</span></div>
@@ -84,13 +83,12 @@
                         </div>
 
                         <div class="mb-3">
-                            <label class="form-label fw-bold">Data de corte (opcional)</label>
+                            <label class="form-label fw-bold">Data de corte (mês seguinte ao desejado)</label>
                             <div class="col-12 col-sm-6 col-md-5">
                                 <input class="form-control" type="date" name="data_corte" value="{% now 'Y-m-01' %}">
                             </div>
                             <div class="form-text mt-2">
                                 Contratações a partir dessa data não entram no processamento. O arquivo é nomeado com o mês anterior à data.<br>
-                                Deixe em branco para remover apenas o mês atual.
                             </div>
                         </div>
 
