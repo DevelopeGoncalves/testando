@@ -21,9 +21,8 @@
         <span class="visually-hidden">Carregando...</span>
     </div>
     <h4 class="mt-4 fw-bold" id="loadingTitulo">Enviando arquivos...</h4>
-    <div class="progress mt-2" style="width: min(420px, 90%); height: 12px;">
-        <div id="loadingBarra" class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%; background-color: #6f42c1;"></div>
-    </div>
+    <!-- uma barra de 0 a 100% para cada arquivo (preenchida pelo script) -->
+    <div id="loadingArquivos" class="mt-3 text-start" style="width: min(560px, 92%);"></div>
     <p class="mt-3 mb-1" id="loadingTexto">Planilhas grandes demoram um pouco. Não feche nem recarregue esta página.</p>
     <p class="small opacity-75">Aguarde terminar antes de enviar outros arquivos.</p>
 </div>
@@ -100,7 +99,8 @@
         var overlay = document.getElementById('loadingOverlay');
         var titulo = document.getElementById('loadingTitulo');
         var texto = document.getElementById('loadingTexto');
-        var barra = document.getElementById('loadingBarra');
+        var lista = document.getElementById('loadingArquivos');
+        var barras = [];
         var enviando = false;
 
         function mostrar(sim) {
@@ -114,7 +114,30 @@
             if (enviando) return;
             var formData = new FormData(form);   // lê os arquivos antes de travar os campos
             titulo.textContent = 'Enviando arquivos...';
-            barra.style.width = '0%';
+
+            // Monta uma barra por arquivo, na mesma ordem em que são enviados
+            var rotulos = ['1. Relatório Cliente', '2. PPRVEIMPLN', '3. Prev Movimentação'];
+            var campos = ['arquivo_relatorio', 'arquivo_pprveimpln', 'arquivo_prev'];
+            var tamanhos = [];
+            lista.innerHTML = '';
+            barras = [];
+            campos.forEach(function (nome, i) {
+                var arq = formData.get(nome);
+                tamanhos.push(arq && arq.size ? arq.size : 1);
+                var linha = document.createElement('div');
+                linha.className = 'mb-2';
+                linha.innerHTML = '<div class="d-flex justify-content-between small"><span></span><span class="fw-bold">0%</span></div>'
+                    + '<div class="progress" style="height: 12px;"><div class="progress-bar progress-bar-striped progress-bar-animated" style="width: 0%; background-color: #6f42c1;"></div></div>';
+                linha.firstChild.firstChild.textContent = rotulos[i] + (arq && arq.name ? ' - ' + arq.name : '');
+                lista.appendChild(linha);
+                barras.push({ pct: linha.querySelector('.fw-bold'), barra: linha.querySelector('.progress-bar') });
+            });
+            var totalBytes = tamanhos.reduce(function (a, b) { return a + b; }, 0);
+            function pintar(i, pct) {
+                pct = Math.max(0, Math.min(100, Math.round(pct)));
+                barras[i].pct.textContent = pct + '%';
+                barras[i].barra.style.width = pct + '%';
+            }
             texto.textContent = 'Planilhas grandes demoram um pouco. Não feche nem recarregue esta página.';
             mostrar(true);
 
@@ -123,15 +146,20 @@
             xhr.responseType = 'blob';
 
             // Etapa 1: envio dos arquivos (com porcentagem)
+            // Os arquivos seguem em sequência no envio: o 1º enche de 0 a 100%, depois o 2º, depois o 3º.
             xhr.upload.onprogress = function (ev) {
                 if (!ev.lengthComputable) return;
-                var pct = Math.round(ev.loaded / ev.total * 100);
-                barra.style.width = pct + '%';
-                titulo.textContent = 'Enviando arquivos... ' + pct + '%';
+                var enviado = ev.loaded / ev.total * totalBytes;
+                var inicio = 0;
+                tamanhos.forEach(function (tam, i) {
+                    pintar(i, (enviado - inicio) / tam * 100);
+                    inicio += tam;
+                });
+                titulo.textContent = 'Enviando arquivos... ' + Math.round(ev.loaded / ev.total * 100) + '%';
             };
             // Etapa 2: o servidor processa
             xhr.upload.onload = function () {
-                barra.style.width = '100%';
+                barras.forEach(function (b, i) { pintar(i, 100); b.barra.classList.remove('progress-bar-animated'); });
                 titulo.textContent = 'Processando as planilhas...';
                 texto.textContent = 'Isso pode levar alguns minutos. O download começa sozinho quando terminar.';
             };
