@@ -54,18 +54,30 @@
                         <div class="mb-3">
                             <label class="form-label fw-bold">1. Relatório Cliente (planilha base)</label>
                             <input class="form-control" type="file" name="arquivo_relatorio" accept=".xls,.xlsx" required>
+                            <div class="carga-arquivo mt-2" style="display:none;">
+                                <div class="d-flex justify-content-between small"><span class="carga-texto">Carregando arquivo...</span><span class="carga-pct fw-bold">0%</span></div>
+                                <div class="progress" style="height: 10px;"><div class="carga-barra progress-bar progress-bar-striped progress-bar-animated" style="width: 0%; background-color: #6f42c1;"></div></div>
+                            </div>
                             <div class="form-text">Colunas usadas: CPF, Certificado, Fundo, Reserva, Data de contratacao, Cidade e UF.</div>
                         </div>
 
                         <div class="mb-3">
                             <label class="form-label fw-bold">2. PPRVEIMPLN (tipo de contribuição e dados bancários)</label>
                             <input class="form-control" type="file" name="arquivo_pprveimpln" accept=".xls,.xlsx" required>
+                            <div class="carga-arquivo mt-2" style="display:none;">
+                                <div class="d-flex justify-content-between small"><span class="carga-texto">Carregando arquivo...</span><span class="carga-pct fw-bold">0%</span></div>
+                                <div class="progress" style="height: 10px;"><div class="carga-barra progress-bar progress-bar-striped progress-bar-animated" style="width: 0%; background-color: #6f42c1;"></div></div>
+                            </div>
                             <div class="form-text">Cruza pelo CERTIFICADO. O cabeçalho deve estar na linha 7 da planilha.</div>
                         </div>
 
                         <div class="mb-3">
                             <label class="form-label fw-bold">3. Prev Movimentação (aba CAPTAÇÃO LÍQUIDA)</label>
                             <input class="form-control" type="file" name="arquivo_prev" accept=".xls,.xlsx" required>
+                            <div class="carga-arquivo mt-2" style="display:none;">
+                                <div class="d-flex justify-content-between small"><span class="carga-texto">Carregando arquivo...</span><span class="carga-pct fw-bold">0%</span></div>
+                                <div class="progress" style="height: 10px;"><div class="carga-barra progress-bar progress-bar-striped progress-bar-animated" style="width: 0%; background-color: #6f42c1;"></div></div>
+                            </div>
                             <div class="form-text">Entram só os movimentos do mês anterior à data de corte (Entrada = APL + TEE; Saída = RES + TES).</div>
                         </div>
 
@@ -102,6 +114,50 @@
         var lista = document.getElementById('loadingArquivos');
         var barras = [];
         var enviando = false;
+        var lendo = 0;   // quantos arquivos ainda estão sendo carregados pelo navegador
+        var botao = form.querySelector('button[type="submit"]');
+
+        // Ao escolher cada planilha, mostra "Carregando 0 a 100%" enquanto o navegador a lê (sem travar a tela).
+        // O botão Processar só libera quando todos os arquivos escolhidos terminam de carregar.
+        function formatarTamanho(b) { return (b / 1048576).toFixed(1).replace('.', ',') + ' MB'; }
+        form.querySelectorAll('input[type="file"]').forEach(function (input) {
+            var box = input.parentNode.querySelector('.carga-arquivo');
+            var texto = box.querySelector('.carga-texto'), pct = box.querySelector('.carga-pct'), barra = box.querySelector('.carga-barra');
+            var token = 0;
+            input.addEventListener('change', function () {
+                var meu = ++token;
+                var arq = input.files[0];
+                if (!arq) { box.style.display = 'none'; return; }
+                box.style.display = '';
+                barra.classList.add('progress-bar-animated');
+                lendo++; botao.disabled = true;
+                var CH = 4 * 1048576, pos = 0;
+                function terminar() { lendo--; if (lendo === 0 && !enviando) botao.disabled = false; }
+                function proximo() {
+                    if (meu !== token) { terminar(); return; }           // escolheu outro arquivo no meio
+                    if (pos >= arq.size) {
+                        pct.textContent = '100%'; barra.style.width = '100%';
+                        barra.classList.remove('progress-bar-animated');
+                        texto.textContent = 'Arquivo carregado (' + formatarTamanho(arq.size) + ')';
+                        terminar(); return;
+                    }
+                    arq.slice(pos, pos + CH).arrayBuffer().then(function () {
+                        pos += CH;
+                        var p = Math.min(100, Math.round(pos / arq.size * 100));
+                        pct.textContent = p + '%'; barra.style.width = p + '%';
+                        texto.textContent = 'Carregando arquivo... ' + formatarTamanho(Math.min(pos, arq.size)) + ' de ' + formatarTamanho(arq.size);
+                        setTimeout(proximo, 0);                           // devolve o controle ao navegador
+                    }).catch(function () {
+                        texto.textContent = 'Não foi possível ler este arquivo. Escolha novamente.';
+                        barra.classList.remove('progress-bar-animated');
+                        terminar();
+                    });
+                }
+                pct.textContent = '0%'; barra.style.width = '0%';
+                texto.textContent = 'Carregando arquivo... 0 MB de ' + formatarTamanho(arq.size);
+                proximo();
+            });
+        });
 
         function mostrar(sim) {
             overlay.style.display = sim ? 'flex' : 'none';
@@ -111,7 +167,7 @@
 
         form.addEventListener('submit', function(e) {
             e.preventDefault();
-            if (enviando) return;
+            if (enviando || lendo > 0) return;
             var formData = new FormData(form);   // lê os arquivos antes de travar os campos
             titulo.textContent = 'Enviando arquivos...';
 
@@ -185,6 +241,7 @@
                 window.URL.revokeObjectURL(url);
                 mostrar(false);
                 form.reset();
+                form.querySelectorAll('.carga-arquivo').forEach(function (b) { b.style.display = 'none'; });
             };
             xhr.onerror = function () {
                 mostrar(false);
