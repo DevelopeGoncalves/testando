@@ -1,0 +1,170 @@
+{% extends 'core/layout.html' %}
+
+{% block title %}Importação do Relatório Total de Clientes da ICATU{% endblock %}
+
+{% block breadcrumb %}
+    <span style="font-size: 1rem; font-weight: normal;">
+        <a href="{% url 'home' %}" class="text-primary text-decoration-none">Produção</a>
+        <span class="text-primary text-decoration-none">/</span>
+        <a href="{% url 'producao_processamentos' %}" class="text-primary text-decoration-none">Processamentos</a>
+        <span class="text-primary text-decoration-none">/</span>
+        <a href="{% url 'producao_anbima' %}" class="text-primary text-decoration-none">ANBIMA</a>
+        <span class="text-primary text-decoration-none">/</span>
+        <span class="text-primary text-decoration-none">Antigo</span>
+    </span>
+{% endblock %}
+
+{% block content %}
+<!-- carregamento -->
+<div id="loadingOverlay" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.7); z-index: 9999; align-items: center; justify-content: center; flex-direction: column; color: white;">
+    <div class="spinner-border" style="width: 4rem; height: 4rem;" role="status">
+        <span class="visually-hidden">Carregando...</span>
+    </div>
+    <h4 class="mt-4 fw-bold">Processando arquivo...</h4>
+    <p>Isso pode levar alguns instantes. Por favor, aguarde.</p>
+</div>
+
+<div class="container-fluid pt-3">
+    <div class="row justify-content-center">
+        <!-- reduzao do card  -->
+        <div class="col-lg-5 col-md-8">
+
+            {% if fundos_desconhecidos %}
+            <div class="alert alert-danger shadow-sm">
+                <strong><i class="fas fa-exclamation-triangle"></i> Fundos não cadastrados encontrados na planilha!</strong>
+                <p class="mb-2 mt-2">Os fundos abaixo aparecem no arquivo enviado, mas não estão cadastrados em <b>Base &gt; Formulários &gt; Valores por Fundos</b>. Cadastre-os e tente novamente.</p>
+                <ul class="mb-0">
+                    {% for fundo in fundos_desconhecidos %}
+                    <li>{{ fundo }}</li>
+                    {% endfor %}
+                </ul>
+                <a href="{% url 'lista_fundos_anbima' %}" class="btn btn-sm btn-outline-danger mt-3">
+                    <i class="fas fa-coins"></i> Ir para Valores por Fundos
+                </a>
+            </div>
+            {% endif %}
+
+            <div class="card border-0 shadow-sm" style="border-top: 4px solid #6f42c1 !important;">
+                <div class="card-body p-4">
+                    <h5 class="fw-bold mb-1" style="color: #6f42c1;">
+                        <i class="fas fa-file-invoice-dollar me-2"></i> Importação do Relatório Total de Clientes da ICATU
+                    </h5>
+                    <p class="text-muted small mb-4">
+                        Enviar a planilha do Relatório Total de Clientes da ICATU referente ao produto Previdência. <br>
+                        O sistema devolve o arquivo processado com as totalizações por <b>Regiões</b> e por <b>Fundos</b>.
+                    </p>
+
+                    <form method="post" enctype="multipart/form-data" id="formUpload">
+                        {% csrf_token %}
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Planilha do Relatório de Clientes</label>
+                            <input class="form-control" type="file" name="arquivo_relatorio" accept=".xls,.xlsx" required>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Data de corte (opcional)</label>
+                            
+                            <div class="col-12 col-sm-6 col-md-5">
+                                {# Vem preenchido com o dia 1 do mês atual (ex.: processar em outubro/2026 já #}
+                                {# abre 01/10/2026). A pessoa pode apagar ou trocar a data normalmente. #}
+                                <input class="form-control" type="date" name="data_corte" value="{% now 'Y-m-01' %}">
+                            </div>
+                            
+                            <div class="form-text mt-2">
+                                Contratações a partir dessa data não entram no processamento.<br>
+                                Deixe em branco para remover apenas o mês atual.
+                            </div>
+                        </div>
+
+                        <div class="text-end">
+                            <button type="submit" class="btn fw-bold text-white" style="background-color: #6f42c1;">
+                                <i class="fas fa-cogs"></i> Processar e Exportar
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<!-- SCRIPT QUE ATIVA O CARREGAMENTO E GERENCIA O DOWNLOAD -->
+<script>
+    document.addEventListener("DOMContentLoaded", function() {
+        var form = document.getElementById('formUpload');
+        var overlay = document.getElementById('loadingOverlay');
+
+        form.addEventListener('submit', async function(e) {
+            // 1. Impede o envio padrão do formulário que causa o loop do spinner
+            e.preventDefault();
+
+            // 2. Mostra o overlay de carregamento
+            overlay.style.display = 'flex';
+
+            // 3. Empacota os dados (incluindo o arquivo e o token CSRF)
+            var formData = new FormData(form);
+
+            try {
+                // 4. Envia a requisição via AJAX
+                const response = await fetch(window.location.href, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const contentType = response.headers.get('Content-Type') || '';
+                const ehPlanilha = contentType.indexOf('spreadsheetml') !== -1;
+
+                // BUG CORRIGIDO: quando o Django não consegue gerar a planilha
+                // (ex.: fundo não cadastrado, erro na leitura, cadastro faltando),
+                // ele devolve a página de erro em HTML, e não o arquivo .xlsx.
+                // Antes, esse HTML era baixado do mesmo jeito, virando um
+                // "ANBIMA_Processado.xlsx" corrompido que o Excel não conseguia abrir.
+                // Agora, sempre que a resposta não for de fato a planilha, mostramos
+                // a própria página de erro devolvida pelo Django (com a mensagem ou
+                // a lista de fundos não cadastrados) em vez de tentar baixar algo.
+                if (!response.ok || !ehPlanilha) {
+                    const html = await response.text();
+                    document.open();
+                    document.write(html);
+                    document.close();
+                    return;
+                }
+
+                // Tenta capturar o nome do arquivo original vindo do Django
+                let filename = "ANBIMA_Processado.xlsx";
+                let disposition = response.headers.get('Content-Disposition');
+                if (disposition && disposition.indexOf('attachment') !== -1) {
+                    let matches = /filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/.exec(disposition);
+                    if (matches != null && matches[1]) {
+                        filename = matches[1].replace(/['"]/g, '');
+                    }
+                }
+
+                // Transforma a resposta em um "Blob" (dados binários do arquivo)
+                const blob = await response.blob();
+
+                // 5. Cria um link invisível na tela para forçar o download do arquivo
+                let url = window.URL.createObjectURL(blob);
+                let a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click(); // Clica automaticamente
+
+                // Limpa a memória e remove o link invisível
+                a.remove();
+                window.URL.revokeObjectURL(url);
+            } catch (error) {
+                console.error(error);
+                alert("Ocorreu um erro durante o processamento. Verifique se a planilha está no formato correto.");
+            } finally {
+                // 6. Esconde o spinner no final, dando sucesso ou erro!
+                overlay.style.display = 'none';
+                form.reset(); // Opcional: limpa o formulário para o próximo envio
+            }
+        });
+    });
+</script>
+{% endblock %}

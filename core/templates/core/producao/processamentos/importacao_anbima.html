@@ -1,6 +1,6 @@
 {% extends 'core/layout.html' %}
 
-{% block title %}Importação do Relatório Total de Clientes da ICATU{% endblock %}
+{% block title %}ANBIMA{% endblock %}
 
 {% block breadcrumb %}
     <span style="font-size: 1rem; font-weight: normal;">
@@ -10,76 +10,91 @@
         <span class="text-primary text-decoration-none">/</span>
         <a href="{% url 'producao_anbima' %}" class="text-primary text-decoration-none">ANBIMA</a>
         <span class="text-primary text-decoration-none">/</span>
-        <span class="text-primary text-decoration-none">2026</span>
+        <span class="text-primary text-decoration-none"></span>
     </span>
 {% endblock %}
 
 {% block content %}
-<!-- carregamento -->
-<div id="loadingOverlay" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.7); z-index: 9999; align-items: center; justify-content: center; flex-direction: column; color: white;">
-    <div class="spinner-border" style="width: 4rem; height: 4rem;" role="status">
-        <span class="visually-hidden">Carregando...</span>
-    </div>
-    <h4 class="mt-4 fw-bold">Processando arquivo...</h4>
-    <p>Isso pode levar alguns instantes. Por favor, aguarde.</p>
-</div>
+<style>
+    /* ===== CORES DA BARRA DE CARREGAMENTO DOS ARQUIVOS - mude só estes valores (Ctrl+F5 para ver) ===== */
+    :root {
+        --carga-cor-barra: #6f42c1;     /* cor da barra enchendo (roxo) */
+        --carga-cor-fundo: #e9ecef;     /* cor do fundo da barra (parte vazia) */
+        --carga-cor-texto: #6c757d;     /* cor do texto "Carregando arquivo... 45%" */
+        --carga-cor-pronto: #198754;    /* cor do texto quando termina ("Arquivo carregado") */
+    }
+    .carga-arquivo .progress { background-color: var(--carga-cor-fundo); }
+    .carga-arquivo .carga-barra { background-color: var(--carga-cor-barra) !important; }
+    .carga-arquivo .small { color: var(--carga-cor-texto); }
+    .carga-arquivo.pronto .small { color: var(--carga-cor-pronto); }
+</style>
 
 <div class="container-fluid pt-3">
     <div class="row justify-content-center">
-        <!-- reduzao do card  -->
-        <div class="col-lg-5 col-md-8">
+        <div class="col-lg-7 col-md-10">
 
-            {% if fundos_desconhecidos %}
+            {% if log_erro %}
             <div class="alert alert-danger shadow-sm">
-                <strong><i class="fas fa-exclamation-triangle"></i> Fundos não cadastrados encontrados na planilha!</strong>
-                <p class="mb-2 mt-2">Os fundos abaixo aparecem no arquivo enviado, mas não estão cadastrados em <b>Base &gt; Formulários &gt; Valores por Fundos</b>. Cadastre-os e tente novamente.</p>
-                <ul class="mb-0">
-                    {% for fundo in fundos_desconhecidos %}
-                    <li>{{ fundo }}</li>
-                    {% endfor %}
-                </ul>
-                <a href="{% url 'lista_fundos_anbima' %}" class="btn btn-sm btn-outline-danger mt-3">
-                    <i class="fas fa-coins"></i> Ir para Valores por Fundos
-                </a>
+                <strong><i class="fas fa-exclamation-triangle"></i> Não foi possível processar.</strong>
+                <pre class="mb-0 mt-2" style="white-space: pre-wrap; font-size: .85rem;">{{ log_erro }}</pre>
             </div>
             {% endif %}
 
             <div class="card border-0 shadow-sm" style="border-top: 4px solid #6f42c1 !important;">
                 <div class="card-body p-4">
                     <h5 class="fw-bold mb-1" style="color: #6f42c1;">
-                        <i class="fas fa-file-invoice-dollar me-2"></i> Importação do Relatório Total de Clientes da ICATU
+                        <i class="fas fa-file-invoice-dollar me-2"></i> Processamento ANBIMA
                     </h5>
                     <p class="text-muted small mb-4">
-                        Enviar a planilha do Relatório Total de Clientes da ICATU referente ao produto Previdência. <br>
-                        O sistema devolve o arquivo processado com as totalizações por <b>Regiões</b> e por <b>Fundos</b>.
+                        Envie as 3 planilhas e o sistema devolve o arquivo ANBIMA.
                     </p>
 
                     <form method="post" enctype="multipart/form-data" id="formUpload">
                         {% csrf_token %}
 
                         <div class="mb-3">
-                            <label class="form-label fw-bold">Planilha do Relatório de Clientes</label>
+                            <label class="form-label fw-bold">1. Planilha Relatório Cliente (planilha base)</label>
                             <input class="form-control" type="file" name="arquivo_relatorio" accept=".xls,.xlsx" required>
+                            <div class="carga-arquivo mt-2" style="display:none;">
+                                <div class="d-flex justify-content-between small"><span class="carga-texto">Carregando arquivo...</span><span class="carga-pct fw-bold">0%</span></div>
+                                <div class="progress" style="height: 10px;"><div class="carga-barra progress-bar progress-bar-striped progress-bar-animated" style="width: 0%;"></div></div>
+                            </div>
+                            <div class="form-text">Colunas usadas: CPF, Certificado, Fundo, Reserva, Data de contratacao, Cidade e UF.</div>
                         </div>
 
                         <div class="mb-3">
-                            <label class="form-label fw-bold">Data de corte (opcional)</label>
-                            
+                            <label class="form-label fw-bold">2. Planilha PPRVEIMPLN (forma de pagamento)</label>
+                            <input class="form-control" type="file" name="arquivo_pprveimpln" accept=".xls,.xlsx" required>
+                            <div class="carga-arquivo mt-2" style="display:none;">
+                                <div class="d-flex justify-content-between small"><span class="carga-texto">Carregando arquivo...</span><span class="carga-pct fw-bold">0%</span></div>
+                                <div class="progress" style="height: 10px;"><div class="carga-barra progress-bar progress-bar-striped progress-bar-animated" style="width: 0%;"></div></div>
+                            </div>
+                            <div class="form-text">Cruza pelo CERTIFICADO. O cabeçalho deve estar na linha 7 da planilha.</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">3. Planilha Prev Movimentação (total de entradas e saídas)</label>
+                            <input class="form-control" type="file" name="arquivo_prev" accept=".xls,.xlsx" required>
+                            <div class="carga-arquivo mt-2" style="display:none;">
+                                <div class="d-flex justify-content-between small"><span class="carga-texto">Carregando arquivo...</span><span class="carga-pct fw-bold">0%</span></div>
+                                <div class="progress" style="height: 10px;"><div class="carga-barra progress-bar progress-bar-striped progress-bar-animated" style="width: 0%;"></div></div>
+                            </div>
+                            <div class="form-text">Entram só os movimentos do mês anterior à data de corte (Entrada = APL + TEE; Saída = RES + TES).</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Data de corte (mês seguinte ao desejado)</label>
                             <div class="col-12 col-sm-6 col-md-5">
-                                {# Vem preenchido com o dia 1 do mês atual (ex.: processar em outubro/2026 já #}
-                                {# abre 01/10/2026). A pessoa pode apagar ou trocar a data normalmente. #}
                                 <input class="form-control" type="date" name="data_corte" value="{% now 'Y-m-01' %}">
                             </div>
-                            
                             <div class="form-text mt-2">
-                                Contratações a partir dessa data não entram no processamento.<br>
-                                Deixe em branco para remover apenas o mês atual.
+                                Contratações a partir dessa data não entram no processamento. O arquivo é nomeado com o mês anterior à data.<br>
                             </div>
                         </div>
 
                         <div class="text-end">
                             <button type="submit" class="btn fw-bold text-white" style="background-color: #6f42c1;">
-                                <i class="fas fa-cogs"></i> Processar e Exportar
+                                <span id="rotuloBotao"><i class="fas fa-cogs"></i> Processar e Exportar</span>
                             </button>
                         </div>
                     </form>
@@ -90,80 +105,103 @@
     </div>
 </div>
 
-<!-- SCRIPT QUE ATIVA O CARREGAMENTO E GERENCIA O DOWNLOAD -->
 <script>
     document.addEventListener("DOMContentLoaded", function() {
         var form = document.getElementById('formUpload');
-        var overlay = document.getElementById('loadingOverlay');
+        var enviando = false;
+        var lendo = 0;   // quantos arquivos ainda estão sendo carregados pelo navegador
+        var botao = form.querySelector('button[type="submit"]');
 
-        form.addEventListener('submit', async function(e) {
-            // 1. Impede o envio padrão do formulário que causa o loop do spinner
+        // Ao escolher cada planilha, mostra "Carregando 0 a 100%" enquanto o navegador a lê (sem travar a tela).
+        // O botão Processar só libera quando todos os arquivos escolhidos terminam de carregar.
+        function formatarTamanho(b) { return (b / 1048576).toFixed(1).replace('.', ',') + ' MB'; }
+        form.querySelectorAll('input[type="file"]').forEach(function (input) {
+            var box = input.parentNode.querySelector('.carga-arquivo');
+            var texto = box.querySelector('.carga-texto'), pct = box.querySelector('.carga-pct'), barra = box.querySelector('.carga-barra');
+            var token = 0;
+            input.addEventListener('change', function () {
+                var meu = ++token;
+                var arq = input.files[0];
+                if (!arq) { box.style.display = 'none'; return; }
+                box.style.display = ''; box.classList.remove('pronto');
+                barra.classList.add('progress-bar-animated');
+                lendo++; botao.disabled = true;
+                var CH = 4 * 1048576, pos = 0;
+                function terminar() { lendo--; if (lendo === 0 && !enviando) botao.disabled = false; }
+                function proximo() {
+                    if (meu !== token) { terminar(); return; }           // escolheu outro arquivo no meio
+                    if (pos >= arq.size) {
+                        pct.textContent = '100%'; barra.style.width = '100%';
+                        barra.classList.remove('progress-bar-animated');
+                        texto.textContent = 'Arquivo carregado (' + formatarTamanho(arq.size) + ')';
+                        box.classList.add('pronto');
+                        terminar(); return;
+                    }
+                    arq.slice(pos, pos + CH).arrayBuffer().then(function () {
+                        pos += CH;
+                        var p = Math.min(100, Math.round(pos / arq.size * 100));
+                        pct.textContent = p + '%'; barra.style.width = p + '%';
+                        texto.textContent = 'Carregando arquivo... ' + formatarTamanho(Math.min(pos, arq.size)) + ' de ' + formatarTamanho(arq.size);
+                        setTimeout(proximo, 0);                           // devolve o controle ao navegador
+                    }).catch(function () {
+                        texto.textContent = 'Não foi possível ler este arquivo. Escolha novamente.';
+                        barra.classList.remove('progress-bar-animated');
+                        terminar();
+                    });
+                }
+                pct.textContent = '0%'; barra.style.width = '0%';
+                texto.textContent = 'Carregando arquivo... 0 MB de ' + formatarTamanho(arq.size);
+                proximo();
+            });
+        });
+
+        // Ao enviar: trava os campos e o botão (mostra "Processando...") para não importar de novo sem querer.
+        function mostrar(sim) {
+            enviando = sim;
+            form.querySelectorAll('input, button').forEach(function (el) { el.disabled = sim; });
+            document.getElementById('rotuloBotao').innerHTML = sim
+                ? '<span class="spinner-border spinner-border-sm me-1"></span> Processando...'
+                : '<i class="fas fa-cogs"></i> Processar e Exportar';
+        }
+
+        form.addEventListener('submit', function(e) {
             e.preventDefault();
+            if (enviando || lendo > 0) return;
+            var formData = new FormData(form);   // lê os arquivos antes de travar os campos
+            mostrar(true);
 
-            // 2. Mostra o overlay de carregamento
-            overlay.style.display = 'flex';
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', window.location.pathname);
+            xhr.responseType = 'blob';
 
-            // 3. Empacota os dados (incluindo o arquivo e o token CSRF)
-            var formData = new FormData(form);
-
-            try {
-                // 4. Envia a requisição via AJAX
-                const response = await fetch(window.location.href, {
-                    method: 'POST',
-                    body: formData
-                });
-
-                const contentType = response.headers.get('Content-Type') || '';
-                const ehPlanilha = contentType.indexOf('spreadsheetml') !== -1;
-
-                // BUG CORRIGIDO: quando o Django não consegue gerar a planilha
-                // (ex.: fundo não cadastrado, erro na leitura, cadastro faltando),
-                // ele devolve a página de erro em HTML, e não o arquivo .xlsx.
-                // Antes, esse HTML era baixado do mesmo jeito, virando um
-                // "ANBIMA_Processado.xlsx" corrompido que o Excel não conseguia abrir.
-                // Agora, sempre que a resposta não for de fato a planilha, mostramos
-                // a própria página de erro devolvida pelo Django (com a mensagem ou
-                // a lista de fundos não cadastrados) em vez de tentar baixar algo.
-                if (!response.ok || !ehPlanilha) {
-                    const html = await response.text();
-                    document.open();
-                    document.write(html);
-                    document.close();
+            xhr.onload = async function () {
+                var tipo = xhr.getResponseHeader('Content-Type') || '';
+                // Se não veio a planilha (erro de validação), mostra a página de erro do servidor.
+                if (xhr.status !== 200 || tipo.indexOf('spreadsheetml') === -1) {
+                    var html = await xhr.response.text();
+                    document.open(); document.write(html); document.close();
                     return;
                 }
-
-                // Tenta capturar o nome do arquivo original vindo do Django
-                let filename = "ANBIMA_Processado.xlsx";
-                let disposition = response.headers.get('Content-Disposition');
+                var filename = "ANBIMA.xlsx";
+                var disposition = xhr.getResponseHeader('Content-Disposition');
                 if (disposition && disposition.indexOf('attachment') !== -1) {
-                    let matches = /filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/.exec(disposition);
-                    if (matches != null && matches[1]) {
-                        filename = matches[1].replace(/['"]/g, '');
-                    }
+                    var m = /filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/.exec(disposition);
+                    if (m != null && m[1]) filename = m[1].replace(/['"]/g, '');
                 }
-
-                // Transforma a resposta em um "Blob" (dados binários do arquivo)
-                const blob = await response.blob();
-
-                // 5. Cria um link invisível na tela para forçar o download do arquivo
-                let url = window.URL.createObjectURL(blob);
-                let a = document.createElement('a');
-                a.href = url;
-                a.download = filename;
-                document.body.appendChild(a);
-                a.click(); // Clica automaticamente
-
-                // Limpa a memória e remove o link invisível
-                a.remove();
+                var url = window.URL.createObjectURL(xhr.response);
+                var a = document.createElement('a');
+                a.href = url; a.download = filename;
+                document.body.appendChild(a); a.click(); a.remove();
                 window.URL.revokeObjectURL(url);
-            } catch (error) {
-                console.error(error);
-                alert("Ocorreu um erro durante o processamento. Verifique se a planilha está no formato correto.");
-            } finally {
-                // 6. Esconde o spinner no final, dando sucesso ou erro!
-                overlay.style.display = 'none';
-                form.reset(); // Opcional: limpa o formulário para o próximo envio
-            }
+                mostrar(false);
+                form.reset();
+                form.querySelectorAll('.carga-arquivo').forEach(function (b) { b.style.display = 'none'; b.classList.remove('pronto'); });
+            };
+            xhr.onerror = function () {
+                mostrar(false);
+                alert("Ocorreu um erro durante o processamento. Verifique se as planilhas estão no formato correto.");
+            };
+            xhr.send(formData);
         });
     });
 </script>

@@ -14,7 +14,7 @@ from .models import (
     StatusEmissao, RetornoClienteEmissao,
 )
 from .forms import ApoliceForm
-from .anbima import processar_planilha_anbima
+from .importacao_anbima_antigo import processar_planilha_anbima
 from .odonto import ler_relatorio_odonto, preparar_linhas_odonto, _sem_acento as _texto_comparavel
 # Cadastro/atualizacao automatica do cliente na importacao (a chave e o CPF/CNPJ)
 from .clientes_sync import sincronizar_cliente, dados_do_cliente
@@ -582,29 +582,29 @@ def _acesso_anbima(request):
 
 @login_required
 def producao_anbima(request):
-    """Card ANBIMA: escolhe o processamento (ANBIMA 2026 = atual, ANBIMA 2027 = novo)."""
+    """Card ANBIMA: escolhe o processamento (ANBIMA antigo = importacao_anbima_antigo, ANBIMA = importacao_anbima)."""
     if not _acesso_anbima(request):
         return redirect('home')
     return render(request, 'core/producao/processamentos/anbima_escolha.html')
 
 
 @login_required
-def producao_anbima_2027(request):
-    """ANBIMA 2027: novo processamento com 3 arquivos (Relatório Cliente, PPRVEIMPLN e Prev Movimentação).
-    O processamento fica em core/anbima_2027.py (separado do 2026, que é core/anbima.py)."""
+def producao_anbima_importacao(request):
+    """ANBIMA: processamento com 3 arquivos (Relatório Cliente, PPRVEIMPLN e Prev Movimentação).
+    O processamento fica em core/importacao_anbima.py (o antigo é core/importacao_anbima_antigo.py)."""
     if not _acesso_anbima(request):
         return redirect('home')
 
     if request.method == 'POST':
         from io import BytesIO
-        from . import anbima_2027
+        from . import importacao_anbima
 
         relatorio = request.FILES.get('arquivo_relatorio')
         pprveimpln = request.FILES.get('arquivo_pprveimpln')
         prev = request.FILES.get('arquivo_prev')
         if not (relatorio and pprveimpln and prev):
             messages.error(request, 'Envie os 3 arquivos: Relatório Cliente, PPRVEIMPLN e Prev Movimentação.')
-            return redirect('producao_anbima_2027')
+            return redirect('producao_anbima_importacao')
 
         data_limite = None
         data_corte_str = request.POST.get('data_corte', '').strip()
@@ -613,15 +613,15 @@ def producao_anbima_2027(request):
                 data_limite = datetime.strptime(data_corte_str, '%Y-%m-%d').date()
             except ValueError:
                 messages.error(request, 'Data de corte inválida.')
-                return redirect('producao_anbima_2027')
+                return redirect('producao_anbima_importacao')
 
         buffer = BytesIO()
         resultado = {}
-        ok = anbima_2027.processar_arquivo(relatorio, pprveimpln, data_limite, prev, saida=buffer, resultado=resultado)
+        ok = importacao_anbima.processar_arquivo(relatorio, pprveimpln, data_limite, prev, saida=buffer, resultado=resultado)
         if not ok:
-            return render(request, 'core/producao/processamentos/anbima_2027.html', {'log_erro': resultado.get('log', '')})
+            return render(request, 'core/producao/processamentos/importacao_anbima.html', {'log_erro': resultado.get('log', '')})
 
-        registrar_auditoria_backend(usuario=request.user, acao="Exportou", detalhe="Processamento ANBIMA 2027")
+        registrar_auditoria_backend(usuario=request.user, acao="Exportou", detalhe="Processamento ANBIMA")
         buffer.seek(0)
         response = HttpResponse(
             buffer.read(),
@@ -630,11 +630,11 @@ def producao_anbima_2027(request):
         response['Content-Disposition'] = f'attachment; filename="{resultado["nome_arquivo"]}"'
         return response
 
-    return render(request, 'core/producao/processamentos/anbima_2027.html')
+    return render(request, 'core/producao/processamentos/importacao_anbima.html')
 
 
 @login_required
-def producao_anbima_import(request):
+def producao_anbima_antigo(request):
 
     # negar acesso ao usuario
     user = request.user
@@ -650,7 +650,7 @@ def producao_anbima_import(request):
 
         if not arquivo:
             messages.error(request, 'Selecione o arquivo do Relatório de Clientes para processar.')
-            return redirect('producao_anbima_import')
+            return redirect('producao_anbima_antigo')
 
         data_limite = None
         if data_corte_str:
@@ -658,33 +658,33 @@ def producao_anbima_import(request):
                 data_limite = datetime.strptime(data_corte_str, '%Y-%m-%d').date()
             except ValueError:
                 messages.error(request, 'Data de corte inválida.')
-                return redirect('producao_anbima_import')
+                return redirect('producao_anbima_antigo')
 
         try:
             df = ler_excel_robusto(arquivo)
         except Exception as e:
             messages.error(request, f'Não foi possível ler o arquivo: {str(e)}')
-            return redirect('producao_anbima_import')
+            return redirect('producao_anbima_antigo')
 
         fundos_cadastrados = FundoAnbima.objects.all().order_by('ordem_apresentacao', 'nome_fundo')
         estados_cadastrados = EstadoAnbima.objects.all().order_by('ordem_apresentacao', 'uf')
 
         if not fundos_cadastrados.exists() or not estados_cadastrados.exists():
             messages.error(request, 'Cadastre os Estados e os Fundos (Base > Formulários) antes de processar a planilha.')
-            return redirect('producao_anbima_import')
+            return redirect('producao_anbima_antigo')
 
         try:
             resultado = processar_planilha_anbima(df, data_limite, fundos_cadastrados, estados_cadastrados)
         except Exception as e:
             messages.error(request, f'Erro ao processar a planilha: {str(e)}')
-            return redirect('producao_anbima_import')
+            return redirect('producao_anbima_antigo')
 
         if not resultado['ok']:
             if 'colunas_faltantes' in resultado:
                 messages.error(request, f"Colunas ausentes na planilha: {', '.join(resultado['colunas_faltantes'])}")
-                return redirect('producao_anbima_import')
+                return redirect('producao_anbima_antigo')
 
-            return render(request, 'core/producao/processamentos/importacao_anbima.html', {
+            return render(request, 'core/producao/processamentos/importacao_anbima_antigo.html', {
                 'fundos_desconhecidos': resultado['fundos_desconhecidos'],
             })
 
@@ -701,7 +701,7 @@ def producao_anbima_import(request):
         response['Content-Disposition'] = f'attachment; filename="{resultado["nome_arquivo"]}"'
         return response
 
-    return render(request, 'core/producao/processamentos/importacao_anbima.html')
+    return render(request, 'core/producao/processamentos/importacao_anbima_antigo.html')
 
 
 # Campos do sistema que a parametrização Odonto liga a uma coluna do Excel

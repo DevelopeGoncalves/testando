@@ -1,5 +1,5 @@
-"""ANBIMA 2027: novo processamento (3 arquivos). Código mantido do script original, em módulo separado
-do processamento atual (core/anbima.py = ANBIMA 2026), para não misturar os dois.
+"""ANBIMA: processamento com 3 arquivos. Código mantido do script original, em módulo separado
+do processamento antigo (core/importacao_anbima_antigo.py), para não misturar os dois.
 
 Arquivos de entrada:
   1. Relatório Cliente (planilha BASE)  - CPF, Certificado, Fundo, Reserva, Data de contratacao, Cidade e UF

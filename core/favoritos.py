@@ -43,9 +43,9 @@ CATALOGO_FAVORITOS = [
     {'chave': 'baseproc_ramos', 'aba': 'Base > Processamentos', 'titulo': 'Importar Ramos', 'subtitulo': 'Atualizar grupos e ramos', 'icone': 'fas fa-upload', 'rota': 'base_processamentos', 'query': '?abrir=modalImportarRamos', 'permissao': 'base_proc_ramos'},
 
     # ---- Produção > Processamentos ----
-    {'chave': 'prodproc_anbima', 'aba': 'Produção > Processamentos', 'titulo': 'ANBIMA', 'subtitulo': 'Escolher o processamento (2026 ou 2027)', 'icone': 'fas fa-cog', 'rota': 'producao_anbima', 'permissao': 'prod_proc_anbima'},
-    {'chave': 'prodproc_anbima_2026', 'aba': 'Produção > Processamentos > ANBIMA', 'titulo': 'ANBIMA 2026', 'subtitulo': 'Processar planilha de previdência (ANBIMA)', 'icone': 'fas fa-cog', 'rota': 'producao_anbima_import', 'permissao': 'prod_proc_anbima'},
-    {'chave': 'prodproc_anbima_2027', 'aba': 'Produção > Processamentos > ANBIMA', 'titulo': 'ANBIMA 2027', 'subtitulo': 'Novo processamento (3 arquivos)', 'icone': 'fas fa-cog', 'rota': 'producao_anbima_2027', 'permissao': 'prod_proc_anbima'},
+    {'chave': 'prodproc_anbima', 'aba': 'Produção > Processamentos', 'titulo': 'ANBIMA', 'subtitulo': 'Escolher o processamento', 'icone': 'fas fa-cog', 'rota': 'producao_anbima', 'permissao': 'prod_proc_anbima'},
+    {'chave': 'prodproc_anbima_antigo', 'aba': 'Produção > Processamentos > ANBIMA', 'titulo': 'ANBIMA (até nov/2026)', 'subtitulo': 'Processar planilha de previdência (ANBIMA)', 'icone': 'fas fa-cog', 'rota': 'producao_anbima_antigo', 'permissao': 'prod_proc_anbima'},
+    {'chave': 'prodproc_anbima_importacao', 'aba': 'Produção > Processamentos > ANBIMA', 'titulo': 'ANBIMA', 'subtitulo': 'Novo processamento (3 arquivos)', 'icone': 'fas fa-cog', 'rota': 'producao_anbima_importacao', 'permissao': 'prod_proc_anbima'},
     {'chave': 'prodproc_habitacional', 'aba': 'Produção > Processamentos', 'titulo': 'Habitacional', 'subtitulo': 'Enviar planilha de dados', 'icone': 'fas fa-cog', 'rota': 'producao_habitacional_import', 'permissao': 'prod_proc_habitacional'},
     {'chave': 'prodproc_odonto', 'aba': 'Produção > Processamentos', 'titulo': 'Odonto', 'subtitulo': 'Enviar planilha de dados', 'icone': 'fas fa-cog', 'rota': 'producao_odonto_import', 'permissao': 'prod_proc_odonto'},
 
@@ -92,8 +92,29 @@ def cards_permitidos(user):
     return cards + _cards_dos_paineis(user)
 
 
+# Nomes antigos dos favoritos do ANBIMA (já não existem na tela) -> nomes atuais
+CHAVES_RENOMEADAS = {
+    'prodproc_anbima_2026': 'prodproc_anbima_antigo',
+    'prodproc_anbima_2027': 'prodproc_anbima_importacao',
+}
+
+
+def _atualizar_chaves_renomeadas(user):
+    """Quem já tinha favoritado o ANBIMA com o nome antigo mantém o favorito (e a posição)."""
+    from .models import FavoritoUsuario
+    for antiga, nova in CHAVES_RENOMEADAS.items():
+        qs = FavoritoUsuario.objects.filter(usuario=user, chave=antiga)
+        if not qs.exists():
+            continue
+        if FavoritoUsuario.objects.filter(usuario=user, chave=nova).exists():
+            qs.delete()
+        else:
+            qs.update(chave=nova)
+
+
 def chaves_favoritas(user):
     from .models import FavoritoUsuario
+    _atualizar_chaves_renomeadas(user)
     return set(FavoritoUsuario.objects.filter(usuario=user).values_list('chave', flat=True))
 
 
@@ -107,6 +128,7 @@ def marcar_favoritos(user, cards):
 def favoritos_na_ordem(user):
     """Favoritos do usuário na ordem que ele arrastou (ou na de marcação), só os que ainda pode abrir."""
     from .models import FavoritoUsuario
+    _atualizar_chaves_renomeadas(user)
     ordem = list(FavoritoUsuario.objects.filter(usuario=user).order_by('ordem', 'criado_em', 'id').values_list('chave', flat=True))
     por_chave = {c['chave']: dict(c, favorito=True) for c in cards_permitidos(user)}
     return [por_chave[k] for k in ordem if k in por_chave]

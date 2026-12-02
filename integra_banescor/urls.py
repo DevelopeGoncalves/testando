@@ -55,9 +55,9 @@ urlpatterns = [
 
     path('producao/processamentos/habitacional/', views.producao_habitacional_import, name='producao_habitacional_import'),
     path('producao/processamentos/anbima/', views.producao_anbima, name='producao_anbima'),
-    # ANBIMA 2026 = o processamento atual (a rota continua com o mesmo nome de antes)
-    path('producao/processamentos/anbima/2026/', views.producao_anbima_import, name='producao_anbima_import'),
-    path('producao/processamentos/anbima/2027/', views.producao_anbima_2027, name='producao_anbima_2027'),
+    # ANBIMA antigo = importacao_anbima_antigo | ANBIMA = importacao_anbima (novo, 3 arquivos)
+    path('producao/processamentos/anbima/antigo/', views.producao_anbima_antigo, name='producao_anbima_antigo'),
+    path('producao/processamentos/anbima/importacao/', views.producao_anbima_importacao, name='producao_anbima_importacao'),
     path('producao/processamentos/odonto/', views.producao_odonto_import, name='producao_odonto_import'),
     path('producao/processamentos/base-novo/', views.producao_base_novo_import, name='producao_base_novo_import'),
 
