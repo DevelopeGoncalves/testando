@@ -86,10 +86,9 @@
         <div class="card p-3 mb-4 shadow-sm" style="border-left: 4px solid #860575;">
             <div class="row">
 
-                <h5 class="mb-3" style="color:#860575"><i class="fa-solid fa-magnifying-glass" style="color:#860575" ></i> Pesquisar Estagiário</h5>
+                <h5 class="mb-3" style="color:#860575"><i class="fa-solid fa-magnifying-glass" style="color:#860575"></i> Pesquisar Estagiário</h5>
 
                 <div class="col-md-4 mb-3">
-
                     <label for="pesquisa-matricula" class="form-label font-weight-bold">Matrícula</label>
                     <div class="input-container"> 
                         <input type="text" id="pesquisa-matricula" class="form-control" placeholder="Digite a matrícula..." autocomplete="off">
@@ -112,8 +111,7 @@
             
             <div class="card p-3 mb-4 shadow-sm" style="border-left: 4px solid #0d6efd;">
 
-
-                <h5 class="mb-3 text-primary"><i class="fa-solid fa-briefcase"  style="color: #0d6efd"></i> Período de Estágio</h5>
+                <h5 class="mb-3 text-primary"><i class="fa-solid fa-briefcase" style="color: #0d6efd"></i> Período de Estágio</h5>
 
                 <form method="POST" action="{% url 'ferias_estagiarios' %}">
                     {% csrf_token %}
@@ -151,14 +149,18 @@
 
             {% if request.user.is_superuser or request.user.perfil.admin_feriasestagiarios > 1 %}
             <div id="caixa-ferias" class="card p-3 mb-4 shadow-sm d-none" style="border-left: 4px solid #198754;">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h5 class="m-0 text-success"><i class="fa-solid fa-plane-departure" style="color: #198754" ></i> Lançar Férias</h5>
-                    <small class="text-muted fst-italic" style="padding-right: 10 px;" title="A quantidade de dias realmente disponíveis variam de acordo conforme a data de retorno das férias">
-                        Dias disponíveis até hoje: <span id="dias-disponiveis-calc">0</span>
-                    </small>
+                <div class="d-flex justify-content-between align-items-start mb-3">
+                    <h5 class="m-0 text-success"><i class="fa-solid fa-plane-departure" style="color: #198754"></i> Lançar Férias</h5>
+                    <div class="text-end" style="padding-right: 10px;">
+                        <small class="text-muted fst-italic d-block" title="A quantidade de dias realmente disponíveis varia conforme a data final das férias (2,5 dias/mês)">
+                            Dias disponíveis até hoje (para fins de indenização): <span id="dias-disponiveis-calc">0</span>
+                        </small>
+                        <small id="container-dias-ate-fim" class="text-muted fst-italic d-block" title="Cálculo projetado de 2,5 dias por mês até o último dia das férias informadas, descontando férias já registradas">
+                            Dias disponíveis até o fim das férias: <span id="dias-disponiveis-fim-ferias">0</span>
+                        </small>
+                    </div>
                 </div>
 
-                 
                 <form method="POST" action="{% url 'ferias_estagiarios' %}">
                     {% csrf_token %}
                     <input type="hidden" name="acao" value="salvar_ferias">
@@ -225,12 +227,9 @@
             
             <div id="lista-ferias-historico" class="pe-2 mb-auto" style="max-height: 250px; overflow-y: auto;">
             </div>
-                <div class="border-top pt-3 text-muted text-center small flex-grow-1 d-flex justify-content-center align-items-center">
-
-
-                
-                </div> 
-            </div>
+            <div class="border-top pt-3 text-muted text-center small flex-grow-1 d-flex justify-content-center align-items-center">
+            </div> 
+        </div>
 
         <form id="form-deletar-ferias" method="POST" action="{% url 'ferias_estagiarios' %}" class="d-none">
             {% csrf_token %}
@@ -280,32 +279,41 @@
             }{% if not forloop.last %},{% endif %}
             {% endfor %}
         ];
+
+        function calcularSaldoAteData(dataInicioStr, dataReferencia, historico) {
+            if (!dataInicioStr || !dataReferencia) return 0;
+
+            let inicio = new Date(dataInicioStr + 'T00:00:00');
+            let dataCiclo = new Date(dataReferencia.getTime());
+            dataCiclo.setDate(dataCiclo.getDate() + 1);
+
+            let mesesTrab = (dataCiclo.getFullYear() - inicio.getFullYear()) * 12 + (dataCiclo.getMonth() - inicio.getMonth());
+            if (dataCiclo.getDate() < inicio.getDate()) {
+                mesesTrab--;
+            }
+            if (mesesTrab < 0) mesesTrab = 0;
+
+            let diasDireito = Math.floor(mesesTrab * 2.5);
+
+            let diasTirados = 0;
+            if (historico) {
+                historico.forEach(f => {
+                    diasTirados += parseInt(f.dias) || 0;
+                });
+            }
+
+            let disponiveis = diasDireito - diasTirados;
+            return disponiveis < 0 ? 0 : disponiveis;
+        }
     
         function atualizarDiasDisponiveis(dataInicioStr, historico) {
             if (!dataInicioStr) return;
             
-            let inicio = new Date(dataInicioStr + 'T00:00:00'); 
             let hoje = new Date();
             hoje.setHours(0, 0, 0, 0);
             
-            let dataCiclo = new Date(hoje.getTime());
-            dataCiclo.setDate(dataCiclo.getDate() + 1);
-            
-            let mesesTrab = (dataCiclo.getFullYear() - inicio.getFullYear()) * 12 + (dataCiclo.getMonth() - inicio.getMonth());
-            if (dataCiclo.getDate() < inicio.getDate()) {
-                mesesTrab--; 
-            }
-            if (mesesTrab < 0) mesesTrab = 0;
-            
-            let diasDireito = Math.floor(mesesTrab * 2.5);
-            
-            let diasTirados = 0;
-            historico.forEach(f => {
-                diasTirados += parseInt(f.dias) || 0;
-            });
-            
-            let disponiveis = diasDireito - diasTirados;
-            $('#dias-disponiveis-calc').text(disponiveis < 0 ? 0 : disponiveis);
+            let disponiveis = calcularSaldoAteData(dataInicioStr, hoje, historico);
+            $('#dias-disponiveis-calc').text(disponiveis);
         }
     
         function preencherCampos(chave, valor) {
@@ -320,7 +328,8 @@
                     $('#pesquisa-nome').val(encontrado.nome);
                 }
                 
-                $('.matricula-escondida').val(encontrado.matricula);$('#painel-formularios').removeClass('d-none');
+                $('.matricula-escondida').val(encontrado.matricula);
+                $('#painel-formularios').removeClass('d-none');
     
                 if (encontrado.data_inicio !== '' && encontrado.data_fim !== '') {
                     
@@ -350,15 +359,18 @@
                 $('#quantidade_dias').val('');
                 $('#fim_ferias_calc').val('');
                 $('#fim_ferias_calc_mais_un').val('');
+                $('#dias-disponiveis-fim-ferias').text('0');
                 $('#btn-atualizar-periodo').addClass('btn-apagadinho');
-                $('#btn-registrar-ferias').addClass('btn-apagadinho');
+                $('#btn-registrar-ferias, #btn-limpar-ferias').addClass('btn-apagadinho');
                 $('#btn-atualizar-periodo, #btn-voltar-periodo').addClass('btn-apagadinho');
 
             } else if (valor === '') {
                 $('#pesquisa-matricula').val('');
                 $('#pesquisa-nome').val('');
-                $('.matricula-escondida').val('');$('#painel-formularios').addClass('d-none');
+                $('.matricula-escondida').val('');
+                $('#painel-formularios').addClass('d-none');
                 $('#painel-historico').addClass('d-none');
+                $('#dias-disponiveis-fim-ferias').text('0');
             }
         }
 
@@ -403,10 +415,10 @@
         });
     
         function renderizarHistorico(listaFerias) {
-            let $container =$('#lista-ferias-historico');
+            let $container = $('#lista-ferias-historico');
             $container.empty();
     
-            let $btnExcluir =$('#btn-excluir-selecionadas');
+            let $btnExcluir = $('#btn-excluir-selecionadas');
             $btnExcluir.prop('disabled', true).html('<i class="fa-solid fa-trash"></i> Excluir').removeClass('btn-danger').addClass('btn-outline-danger');
             $btnExcluir.data('confirmado', false);
     
@@ -452,24 +464,26 @@
     
         function abrirLista(inputId, dropdownId, chavePropriedade) {
             let valorDigitado = $('#' + inputId).val().toLowerCase().trim();
-            let $dropdown =$('#' + dropdownId);
+            let $dropdown = $('#' + dropdownId);
             
             // GARANTE QUE QUALQUER OUTRA LISTA SEJA FECHADA
-            $('.lista-suspensa').not($dropdown).addClass('d-none');$dropdown.empty(); 
+            $('.lista-suspensa').not($dropdown).addClass('d-none');
+            $dropdown.empty(); 
     
             let filtrados = estagiarios.filter(e => e[chavePropriedade].toLowerCase().includes(valorDigitado));
     
             if (filtrados.length > 0) {
                 filtrados.forEach((e, index) => {
                     let textoOpcao = e[chavePropriedade]; 
-                    let $item =$('<div>').addClass('item-lista').text(textoOpcao);
+                    let $item = $('<div>').addClass('item-lista').text(textoOpcao);
                     
                     if (index === 0) {
                         $item.addClass('selecionado');
                     }
 
                     $item.on('mouseenter', function() {
-                        $dropdown.children('.item-lista').removeClass('selecionado');$(this).addClass('selecionado');
+                        $dropdown.children('.item-lista').removeClass('selecionado');
+                        $(this).addClass('selecionado');
                     });
                     
                     $item.on('click', function(event) {
@@ -482,7 +496,9 @@
                 });
                 
                 $dropdown.removeClass('d-none'); 
-                $dropdown.scrollTop(0); } else {$dropdown.addClass('d-none'); 
+                $dropdown.scrollTop(0);
+            } else {
+                $dropdown.addClass('d-none'); 
             }
         }
 
@@ -503,16 +519,17 @@
             let isMatricula = $(this).attr('id') === 'pesquisa-matricula';
             let dropdownId = isMatricula ? 'dropdown-matricula' : 'dropdown-nome';
             let chave = isMatricula ? 'matricula' : 'nome';
-            let $dropdown =$('#' + dropdownId);
+            let $dropdown = $('#' + dropdownId);
             
-            if (!$dropdown.hasClass('d-none') &&$dropdown.children('.item-lista').length > 0) {
-                let $itens =$dropdown.children('.item-lista');
+            if (!$dropdown.hasClass('d-none') && $dropdown.children('.item-lista').length > 0) {
+                let $itens = $dropdown.children('.item-lista');
                 let indexSelecionado = $itens.index($itens.filter('.selecionado'));
 
                 if (e.key === 'ArrowDown') {
                     e.preventDefault(); 
-                    if (indexSelecionado < $itens.length - 1) {$itens.removeClass('selecionado');
-                        let $proximo =$itens.eq(indexSelecionado + 1).addClass('selecionado');
+                    if (indexSelecionado < $itens.length - 1) {
+                        $itens.removeClass('selecionado');
+                        let $proximo = $itens.eq(indexSelecionado + 1).addClass('selecionado');
                         
                         let scrollAtual = $dropdown.scrollTop();
                         let itemTopo = $proximo.position().top;
@@ -527,7 +544,7 @@
                     e.preventDefault(); 
                     if (indexSelecionado > 0) {
                         $itens.removeClass('selecionado');
-                        let $anterior =$itens.eq(indexSelecionado - 1).addClass('selecionado');
+                        let $anterior = $itens.eq(indexSelecionado - 1).addClass('selecionado');
                         
                         let scrollAtual = $dropdown.scrollTop();
                         let itemTopo = $anterior.position().top;
@@ -539,7 +556,7 @@
                 } else if (e.key === 'Enter' || e.key === 'Tab') {
                     if (e.key === 'Enter') e.preventDefault(); 
                     
-                    let $selecionado = indexSelecionado !== -1 ? $itens.eq(indexSelecionado) :$itens.first();
+                    let $selecionado = indexSelecionado !== -1 ? $itens.eq(indexSelecionado) : $itens.first();
                     let textoOpcao = $selecionado.text();
                     
                     preencherCampos(chave, textoOpcao); 
@@ -549,7 +566,8 @@
         });
     
         $(document).on('click', function(e) {
-            if (!$(e.target).closest('.input-container').length) {$('.lista-suspensa').addClass('d-none');
+            if (!$(e.target).closest('.input-container').length) {
+                $('.lista-suspensa').addClass('d-none');
             }
         });
     
@@ -561,20 +579,21 @@
             let inicioStr = $('#inicio_ferias').val();
             let diasStr = $('#quantidade_dias').val();
             let fimContratoStr = $('#data_fim_emprego').val();
+            let inicioContratoStr = $('#data_inicio_emprego').val();
     
             if (inicioStr && diasStr) {
                 let dias = parseInt(diasStr);
                 if (dias > 0) {
-                    let data = new Date(inicioStr + 'T00:00:00');
-                    data.setDate(data.getDate() + (dias - 1));
+                    let dataFimFerias = new Date(inicioStr + 'T00:00:00');
+                    dataFimFerias.setDate(dataFimFerias.getDate() + (dias - 1));
     
-                    let ano = data.getFullYear();
-                    let mes = String(data.getMonth() + 1).padStart(2, '0');
-                    let dia = String(data.getDate()).padStart(2, '0');
+                    let ano = dataFimFerias.getFullYear();
+                    let mes = String(dataFimFerias.getMonth() + 1).padStart(2, '0');
+                    let dia = String(dataFimFerias.getDate()).padStart(2, '0');
     
                     $('#fim_ferias_calc').val(`${ano}-${mes}-${dia}`);
     
-                    let dataRetorno = new Date(data);
+                    let dataRetorno = new Date(dataFimFerias);
                     dataRetorno.setDate(dataRetorno.getDate() + 1);
                     
                     let anoRetorno = dataRetorno.getFullYear();
@@ -591,15 +610,22 @@
                     } else {
                         $('#fim_ferias_calc_mais_un').val(`${anoRetorno}-${mesRetorno}-${diaRetorno}`);
                     }
-    
-                } else {
-                    $('#fim_ferias_calc').val('');
-                    $('#fim_ferias_calc_mais_un').val('');
+
+                    // Calcula e atualiza o número sem mudar cor ou visibilidade
+                    let matricula = $('.matricula-escondida').first().val();
+                    let estagiario = estagiarios.find(est => est.matricula === matricula);
+                    let historico = estagiario ? estagiario.historico_ferias : [];
+
+                    let saldoAteFim = calcularSaldoAteData(inicioContratoStr, dataFimFerias, historico);
+                    $('#dias-disponiveis-fim-ferias').text(saldoAteFim);
+                    
+                    return;
                 }
-            } else {
-                $('#fim_ferias_calc').val('');
-                $('#fim_ferias_calc_mais_un').val('');
             }
+
+            $('#fim_ferias_calc').val('');
+            $('#fim_ferias_calc_mais_un').val('');
+            $('#dias-disponiveis-fim-ferias').text('0');
         }
     
         $('#inicio_ferias, #quantidade_dias').on('input change', function() {
@@ -608,13 +634,13 @@
     
         $(document).on('change', '.checkbox-ferias', function() {
             let selecionados = $('.checkbox-ferias:checked').length;
-            let $btnExcluir =$('#btn-excluir-selecionadas');
+            let $btnExcluir = $('#btn-excluir-selecionadas');
             
             if (selecionados > 0) {
                 $btnExcluir.prop('disabled', false);
-    
             } else {
-                $btnExcluir.prop('disabled', true);$btnExcluir.html('<i class="fa-solid fa-trash"></i> Excluir')
+                $btnExcluir.prop('disabled', true);
+                $btnExcluir.html('<i class="fa-solid fa-trash"></i> Excluir')
                            .removeClass('btn-danger')
                            .addClass('btn-outline-danger')
                            .data('confirmado', false);
@@ -637,12 +663,13 @@
         });
     
         $('#btn-excluir-selecionadas').on('click', function() {
-            let $btn =$(this);
+            let $btn = $(this);
             let confirmado = $btn.data('confirmado');
     
             if (!confirmado) {
                 $btn.html('<i class="fa-solid fa-triangle-exclamation"></i> Tem certeza?');
-                $btn.removeClass('btn-outline-danger').addClass('btn-danger');$btn.data('confirmado', true);
+                $btn.removeClass('btn-outline-danger').addClass('btn-danger');
+                $btn.data('confirmado', true);
             } else {
                 let idsParaExcluir = [];
                 $('.checkbox-ferias:checked').each(function() {
@@ -763,7 +790,6 @@
                         conflitoDetalhes = `${f.inicio} até ${f.fim}`;
                     }
                 }
-
             }
     
             if (sobreposicao) {
@@ -783,13 +809,11 @@
                 `;
                 mostrarPopUpFerias(msg);
             }
-
         });
         
-
-    // =========================================================
-    // VALIDAÇÃO SOBRE NÃO SALVAR
-    // =========================================================
+        // =========================================================
+        // VALIDAÇÃO SOBRE NÃO SALVAR
+        // =========================================================
         $('#data_inicio_emprego, #data_fim_emprego, #inicio_ferias, #quantidade_dias').on('input change', function() {
             if ($(this).val() !== '') {
                 dadosNaoSalvos = true;
@@ -836,14 +860,10 @@
 
         function temAlteracoesFeriasNaoSalvas() {
             if ($('#caixa-ferias').length === 0) return false;
-            
             if ($('#caixa-ferias').hasClass('d-none')) return false;
             
-            let currentInicioFerias = $('#inicio_ferias').val();
-            let currentQtdDias = $('#quantidade_dias').val();
-            
-            currentInicioFerias = currentInicioFerias || '';
-            currentQtdDias = currentQtdDias || '';
+            let currentInicioFerias = $('#inicio_ferias').val() || '';
+            let currentQtdDias = $('#quantidade_dias').val() || '';
             
             return (currentInicioFerias !== '' || currentQtdDias !== '');
         }
@@ -896,13 +916,11 @@
             }
         });
         
-    // =========================================================
-    // LÓGICA AO APERTAR TECLAS
-    // =========================================================
-
+        // =========================================================
+        // LÓGICA AO APERTAR TECLAS
+        // =========================================================
         $(document).on('keydown', function(e) {
     
-            // Se esc
             if (e.key === "Escape" || e.keyCode === 27) {
 
                 let modalFerias = $('#modal-bloqueio-ferias');
@@ -922,17 +940,16 @@
                 let matriculaAtual = $('.matricula-escondida').first().val();
                 
                 if (campoPesquisaFocado || !matriculaAtual) {
-                    // Se o foco estiver no campo de pesquisa ou nenhuma matrícula estiver selecionada, limpa tudo
                     preencherCampos('matricula', ''); 
                     $('#pesquisa-matricula').val('');
                     $('#pesquisa-nome').val('');
                 } else {
-                    // Comportamento original: reseta apenas os dados não salvos da matrícula atual (sem limpar a pesquisa)
                     preencherCampos('matricula', matriculaAtual);
                     $('#inicio_ferias').val('');
                     $('#quantidade_dias').val('');
                     $('#fim_ferias_calc').val('');
                     $('#fim_ferias_calc_mais_un').val('');
+                    $('#dias-disponiveis-fim-ferias').text('0');
                     $('#btn-atualizar-periodo, #btn-voltar-periodo').addClass('btn-apagadinho');
                     $('#btn-registrar-ferias, #btn-limpar-ferias').addClass('btn-apagadinho');
                 }
@@ -941,7 +958,7 @@
             }
         });
     
-    }); // <--- O FECHAMENTO DO BLOCO '$(document).ready' QUE FALTAVA VOLTOU AQUI!
+    });
     
     // =========================================================
     // FUNÇÕES DE POP-UP
@@ -1013,12 +1030,10 @@
         });
     }
 
-
     function mostrarPopUpAlteracoesInternas(tipo) {
         $('#modal-alteracoes-internas').remove();
     
         let nomeSessao = (tipo === 'contrato') ? 'Período de Estágio' : 'Lançar Férias';
-        
         let campoFocado = document.activeElement; 
     
         let modalHtml = `
