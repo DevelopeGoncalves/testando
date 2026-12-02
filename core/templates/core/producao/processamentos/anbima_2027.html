@@ -15,17 +15,19 @@
 {% endblock %}
 
 {% block content %}
-<!-- carregamento -->
-<div id="loadingOverlay" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.75); z-index: 9999; align-items: center; justify-content: center; flex-direction: column; color: white; text-align: center; padding: 0 20px;">
-    <div class="spinner-border" style="width: 4rem; height: 4rem;" role="status">
-        <span class="visually-hidden">Carregando...</span>
-    </div>
-    <h4 class="mt-4 fw-bold" id="loadingTitulo">Enviando arquivos...</h4>
-    <!-- uma barra de 0 a 100% para cada arquivo (preenchida pelo script) -->
-    <div id="loadingArquivos" class="mt-3 text-start" style="width: min(560px, 92%);"></div>
-    <p class="mt-3 mb-1" id="loadingTexto">Planilhas grandes demoram um pouco. Não feche nem recarregue esta página.</p>
-    <p class="small opacity-75">Aguarde terminar antes de enviar outros arquivos.</p>
-</div>
+<style>
+    /* ===== CORES DA BARRA DE CARREGAMENTO DOS ARQUIVOS - mude só estes valores (Ctrl+F5 para ver) ===== */
+    :root {
+        --carga-cor-barra: #6f42c1;     /* cor da barra enchendo (roxo) */
+        --carga-cor-fundo: #e9ecef;     /* cor do fundo da barra (parte vazia) */
+        --carga-cor-texto: #6c757d;     /* cor do texto "Carregando arquivo... 45%" */
+        --carga-cor-pronto: #198754;    /* cor do texto quando termina ("Arquivo carregado") */
+    }
+    .carga-arquivo .progress { background-color: var(--carga-cor-fundo); }
+    .carga-arquivo .carga-barra { background-color: var(--carga-cor-barra) !important; }
+    .carga-arquivo .small { color: var(--carga-cor-texto); }
+    .carga-arquivo.pronto .small { color: var(--carga-cor-pronto); }
+</style>
 
 <div class="container-fluid pt-3">
     <div class="row justify-content-center">
@@ -56,7 +58,7 @@
                             <input class="form-control" type="file" name="arquivo_relatorio" accept=".xls,.xlsx" required>
                             <div class="carga-arquivo mt-2" style="display:none;">
                                 <div class="d-flex justify-content-between small"><span class="carga-texto">Carregando arquivo...</span><span class="carga-pct fw-bold">0%</span></div>
-                                <div class="progress" style="height: 10px;"><div class="carga-barra progress-bar progress-bar-striped progress-bar-animated" style="width: 0%; background-color: #6f42c1;"></div></div>
+                                <div class="progress" style="height: 10px;"><div class="carga-barra progress-bar progress-bar-striped progress-bar-animated" style="width: 0%;"></div></div>
                             </div>
                             <div class="form-text">Colunas usadas: CPF, Certificado, Fundo, Reserva, Data de contratacao, Cidade e UF.</div>
                         </div>
@@ -66,7 +68,7 @@
                             <input class="form-control" type="file" name="arquivo_pprveimpln" accept=".xls,.xlsx" required>
                             <div class="carga-arquivo mt-2" style="display:none;">
                                 <div class="d-flex justify-content-between small"><span class="carga-texto">Carregando arquivo...</span><span class="carga-pct fw-bold">0%</span></div>
-                                <div class="progress" style="height: 10px;"><div class="carga-barra progress-bar progress-bar-striped progress-bar-animated" style="width: 0%; background-color: #6f42c1;"></div></div>
+                                <div class="progress" style="height: 10px;"><div class="carga-barra progress-bar progress-bar-striped progress-bar-animated" style="width: 0%;"></div></div>
                             </div>
                             <div class="form-text">Cruza pelo CERTIFICADO. O cabeçalho deve estar na linha 7 da planilha.</div>
                         </div>
@@ -76,7 +78,7 @@
                             <input class="form-control" type="file" name="arquivo_prev" accept=".xls,.xlsx" required>
                             <div class="carga-arquivo mt-2" style="display:none;">
                                 <div class="d-flex justify-content-between small"><span class="carga-texto">Carregando arquivo...</span><span class="carga-pct fw-bold">0%</span></div>
-                                <div class="progress" style="height: 10px;"><div class="carga-barra progress-bar progress-bar-striped progress-bar-animated" style="width: 0%; background-color: #6f42c1;"></div></div>
+                                <div class="progress" style="height: 10px;"><div class="carga-barra progress-bar progress-bar-striped progress-bar-animated" style="width: 0%;"></div></div>
                             </div>
                             <div class="form-text">Entram só os movimentos do mês anterior à data de corte (Entrada = APL + TEE; Saída = RES + TES).</div>
                         </div>
@@ -94,7 +96,7 @@
 
                         <div class="text-end">
                             <button type="submit" class="btn fw-bold text-white" style="background-color: #6f42c1;">
-                                <i class="fas fa-cogs"></i> Processar e Exportar
+                                <span id="rotuloBotao"><i class="fas fa-cogs"></i> Processar e Exportar</span>
                             </button>
                         </div>
                     </form>
@@ -108,11 +110,6 @@
 <script>
     document.addEventListener("DOMContentLoaded", function() {
         var form = document.getElementById('formUpload');
-        var overlay = document.getElementById('loadingOverlay');
-        var titulo = document.getElementById('loadingTitulo');
-        var texto = document.getElementById('loadingTexto');
-        var lista = document.getElementById('loadingArquivos');
-        var barras = [];
         var enviando = false;
         var lendo = 0;   // quantos arquivos ainda estão sendo carregados pelo navegador
         var botao = form.querySelector('button[type="submit"]');
@@ -128,7 +125,7 @@
                 var meu = ++token;
                 var arq = input.files[0];
                 if (!arq) { box.style.display = 'none'; return; }
-                box.style.display = '';
+                box.style.display = ''; box.classList.remove('pronto');
                 barra.classList.add('progress-bar-animated');
                 lendo++; botao.disabled = true;
                 var CH = 4 * 1048576, pos = 0;
@@ -139,6 +136,7 @@
                         pct.textContent = '100%'; barra.style.width = '100%';
                         barra.classList.remove('progress-bar-animated');
                         texto.textContent = 'Arquivo carregado (' + formatarTamanho(arq.size) + ')';
+                        box.classList.add('pronto');
                         terminar(); return;
                     }
                     arq.slice(pos, pos + CH).arrayBuffer().then(function () {
@@ -159,66 +157,24 @@
             });
         });
 
+        // Ao enviar: trava os campos e o botão (mostra "Processando...") para não importar de novo sem querer.
         function mostrar(sim) {
-            overlay.style.display = sim ? 'flex' : 'none';
             enviando = sim;
             form.querySelectorAll('input, button').forEach(function (el) { el.disabled = sim; });
+            document.getElementById('rotuloBotao').innerHTML = sim
+                ? '<span class="spinner-border spinner-border-sm me-1"></span> Processando...'
+                : '<i class="fas fa-cogs"></i> Processar e Exportar';
         }
 
         form.addEventListener('submit', function(e) {
             e.preventDefault();
             if (enviando || lendo > 0) return;
             var formData = new FormData(form);   // lê os arquivos antes de travar os campos
-            titulo.textContent = 'Enviando arquivos...';
-
-            // Monta uma barra por arquivo, na mesma ordem em que são enviados
-            var rotulos = ['1. Relatório Cliente', '2. PPRVEIMPLN', '3. Prev Movimentação'];
-            var campos = ['arquivo_relatorio', 'arquivo_pprveimpln', 'arquivo_prev'];
-            var tamanhos = [];
-            lista.innerHTML = '';
-            barras = [];
-            campos.forEach(function (nome, i) {
-                var arq = formData.get(nome);
-                tamanhos.push(arq && arq.size ? arq.size : 1);
-                var linha = document.createElement('div');
-                linha.className = 'mb-2';
-                linha.innerHTML = '<div class="d-flex justify-content-between small"><span></span><span class="fw-bold">0%</span></div>'
-                    + '<div class="progress" style="height: 12px;"><div class="progress-bar progress-bar-striped progress-bar-animated" style="width: 0%; background-color: #6f42c1;"></div></div>';
-                linha.firstChild.firstChild.textContent = rotulos[i] + (arq && arq.name ? ' - ' + arq.name : '');
-                lista.appendChild(linha);
-                barras.push({ pct: linha.querySelector('.fw-bold'), barra: linha.querySelector('.progress-bar') });
-            });
-            var totalBytes = tamanhos.reduce(function (a, b) { return a + b; }, 0);
-            function pintar(i, pct) {
-                pct = Math.max(0, Math.min(100, Math.round(pct)));
-                barras[i].pct.textContent = pct + '%';
-                barras[i].barra.style.width = pct + '%';
-            }
-            texto.textContent = 'Planilhas grandes demoram um pouco. Não feche nem recarregue esta página.';
             mostrar(true);
 
             var xhr = new XMLHttpRequest();
             xhr.open('POST', window.location.pathname);
             xhr.responseType = 'blob';
-
-            // Etapa 1: envio dos arquivos (com porcentagem)
-            // Os arquivos seguem em sequência no envio: o 1º enche de 0 a 100%, depois o 2º, depois o 3º.
-            xhr.upload.onprogress = function (ev) {
-                if (!ev.lengthComputable) return;
-                var enviado = ev.loaded / ev.total * totalBytes;
-                var inicio = 0;
-                tamanhos.forEach(function (tam, i) {
-                    pintar(i, (enviado - inicio) / tam * 100);
-                    inicio += tam;
-                });
-                titulo.textContent = 'Enviando arquivos... ' + Math.round(ev.loaded / ev.total * 100) + '%';
-            };
-            // Etapa 2: o servidor processa
-            xhr.upload.onload = function () {
-                barras.forEach(function (b, i) { pintar(i, 100); b.barra.classList.remove('progress-bar-animated'); });
-                titulo.textContent = 'Processando as planilhas...';
-                texto.textContent = 'Isso pode levar alguns minutos. O download começa sozinho quando terminar.';
-            };
 
             xhr.onload = async function () {
                 var tipo = xhr.getResponseHeader('Content-Type') || '';
@@ -241,7 +197,7 @@
                 window.URL.revokeObjectURL(url);
                 mostrar(false);
                 form.reset();
-                form.querySelectorAll('.carga-arquivo').forEach(function (b) { b.style.display = 'none'; });
+                form.querySelectorAll('.carga-arquivo').forEach(function (b) { b.style.display = 'none'; b.classList.remove('pronto'); });
             };
             xhr.onerror = function () {
                 mostrar(false);
