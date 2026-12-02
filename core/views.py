@@ -606,14 +606,16 @@ def producao_anbima_importacao(request):
             messages.error(request, 'Envie os 3 arquivos: Relatório Cliente, PPRVEIMPLN e Prev Movimentação.')
             return redirect('producao_anbima_importacao')
 
-        data_limite = None
+        # A data de corte é obrigatória: sem ela não processa (o nome do arquivo e o mês da captação dependem dela).
         data_corte_str = request.POST.get('data_corte', '').strip()
-        if data_corte_str:
-            try:
-                data_limite = datetime.strptime(data_corte_str, '%Y-%m-%d').date()
-            except ValueError:
-                messages.error(request, 'Data de corte inválida.')
-                return redirect('producao_anbima_importacao')
+        if not data_corte_str:
+            messages.error(request, 'Indique a data de corte para processar.')
+            return redirect('producao_anbima_importacao')
+        try:
+            data_limite = datetime.strptime(data_corte_str, '%Y-%m-%d').date()
+        except ValueError:
+            messages.error(request, 'Data de corte inválida.')
+            return redirect('producao_anbima_importacao')
 
         buffer = BytesIO()
         resultado = {}

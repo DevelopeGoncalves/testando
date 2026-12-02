@@ -29,6 +29,16 @@
     .carga-arquivo.pronto .small { color: var(--carga-cor-pronto); }
 </style>
 
+<!-- Tela cheia enquanto envia/processa: impede de sair da aba ou mexer nos campos -->
+<div id="loadingOverlay" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.75); z-index: 9999; align-items: center; justify-content: center; flex-direction: column; color: white; text-align: center; padding: 0 20px;">
+    <div class="spinner-border" style="width: 4rem; height: 4rem;" role="status">
+        <span class="visually-hidden">Carregando...</span>
+    </div>
+    <h4 class="mt-4 fw-bold" id="loadingTitulo">Enviando arquivos...</h4>
+    <p class="mt-2 mb-1" id="loadingTexto">Planilhas grandes demoram um pouco.</p>
+    <p class="small opacity-75">Não feche nem recarregue esta página até terminar.</p>
+</div>
+
 <div class="container-fluid pt-3">
     <div class="row justify-content-center">
         <div class="col-lg-7 col-md-10">
@@ -85,7 +95,7 @@
                         <div class="mb-3">
                             <label class="form-label fw-bold">Data de corte (mês seguinte ao desejado)</label>
                             <div class="col-12 col-sm-6 col-md-5">
-                                <input class="form-control" type="date" name="data_corte" value="{% now 'Y-m-01' %}">
+                                <input class="form-control" type="date" name="data_corte" value="{% now 'Y-m-01' %}" required>
                             </div>
                             <div class="form-text mt-2">
                                 Contratações a partir dessa data não entram no processamento. O arquivo é nomeado com o mês anterior à data.<br>
@@ -156,8 +166,17 @@
         });
 
         // Ao enviar: trava os campos e o botão (mostra "Processando...") para não importar de novo sem querer.
+        var overlay = document.getElementById('loadingOverlay');
+        var titulo = document.getElementById('loadingTitulo');
+        var texto = document.getElementById('loadingTexto');
+        // Avisa se tentar fechar/recarregar a aba enquanto está processando
+        function avisarSaida(e) { e.preventDefault(); e.returnValue = ''; }
+
         function mostrar(sim) {
             enviando = sim;
+            overlay.style.display = sim ? 'flex' : 'none';
+            if (sim) window.addEventListener('beforeunload', avisarSaida);
+            else window.removeEventListener('beforeunload', avisarSaida);
             form.querySelectorAll('input, button').forEach(function (el) { el.disabled = sim; });
             document.getElementById('rotuloBotao').innerHTML = sim
                 ? '<span class="spinner-border spinner-border-sm me-1"></span> Processando...'
@@ -168,16 +187,27 @@
             e.preventDefault();
             if (enviando || lendo > 0) return;
             var formData = new FormData(form);   // lê os arquivos antes de travar os campos
+            titulo.textContent = 'Enviando arquivos...';
+            texto.textContent = 'Planilhas grandes demoram um pouco.';
             mostrar(true);
 
             var xhr = new XMLHttpRequest();
             xhr.open('POST', window.location.pathname);
             xhr.responseType = 'blob';
+            // 1ª etapa: envio (com %); 2ª: o servidor processa
+            xhr.upload.onprogress = function (ev) {
+                if (ev.lengthComputable) titulo.textContent = 'Enviando arquivos... ' + Math.round(ev.loaded / ev.total * 100) + '%';
+            };
+            xhr.upload.onload = function () {
+                titulo.textContent = 'Processando as planilhas...';
+                texto.textContent = 'Isso pode levar alguns minutos. O download começa sozinho quando terminar.';
+            };
 
             xhr.onload = async function () {
                 var tipo = xhr.getResponseHeader('Content-Type') || '';
                 // Se não veio a planilha (erro de validação), mostra a página de erro do servidor.
                 if (xhr.status !== 200 || tipo.indexOf('spreadsheetml') === -1) {
+                    window.removeEventListener('beforeunload', avisarSaida);
                     var html = await xhr.response.text();
                     document.open(); document.write(html); document.close();
                     return;
