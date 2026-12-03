@@ -1262,3 +1262,33 @@ class FavoritoUsuario(models.Model):
 
     def __str__(self):
         return f"{self.usuario} - {self.chave}"
+
+
+# --- LINKS FAVORITOS: logos clicáveis (ex.: seguradoras) que levam direto ao site. Ficam agrupados
+# em "grupos" (hoje só o COCEN). Só gestor/superuser cadastra; todos os usuários veem e clicam. ---
+def storage_logos_links():
+    # Pasta propria fora de static/: as logos so saem pela view que confere o login.
+    return FileSystemStorage(location=str(settings.BASE_DIR / 'logos_links'))
+
+
+def caminho_logo_link(instance, filename):
+    # Nome em disco = ID do sistema (LOGO-<id>.<extensão>), nunca o nome enviado pelo usuário.
+    extensao = os.path.splitext(filename)[1].lower()
+    return f'{instance.grupo}/LOGO-{instance.id:06d}{extensao}'
+
+
+class LinkFavorito(models.Model):
+    grupo = models.CharField("Grupo", max_length=30, default='cocen')
+    nome = models.CharField("Nome", max_length=80, blank=True, default='')
+    imagem = models.FileField("Foto", upload_to=caminho_logo_link, storage=storage_logos_links, blank=True)
+    link = models.URLField("Link", max_length=500)
+    ordem = models.PositiveIntegerField("Posição", default=0)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['ordem', 'id']
+        verbose_name = "Link favorito"
+        verbose_name_plural = "Links favoritos"
+
+    def __str__(self):
+        return self.nome or f'Link {self.pk}'

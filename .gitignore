@@ -18,3 +18,6 @@ db.sqlite3
 
 # Anexos (PDF/imagem) do acompanhamento da Emissao: documentos de clientes - nao versionar
 /anexos_emissao/
+
+# Logos dos Links favoritos (imagens enviadas pelos usuarios) - nao versionar
+/logos_links/

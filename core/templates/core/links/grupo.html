@@ -1,0 +1,122 @@
+{% extends 'core/layout.html' %}
+
+{% block title %}{{ info.titulo }} - Links favoritos{% endblock %}
+
+{% block breadcrumb %}
+    <span style="font-size: 1rem; font-weight: normal;">
+        <a href="{% url 'home' %}" class="text-secondary text-decoration-none">Home</a>
+        <span class="text-secondary mx-1">/</span>
+        <a href="{% url 'links_index' %}" class="text-secondary text-decoration-none">Links favoritos</a>
+        <span class="text-secondary mx-1">/</span>
+        <span class="text-primary">{{ info.titulo }}</span>
+    </span>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid pt-3">
+    <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-4">
+        <h4 class="text-secondary mb-0"><i class="{{ info.icone }}"></i> {{ info.titulo }}</h4>
+        {% if pode_gerenciar %}
+        <button type="button" class="btn btn-success btn-sm" onclick="abrirLink()"><i class="fas fa-plus"></i> Adicionar link</button>
+        {% endif %}
+    </div>
+
+    <div class="grade-logos">
+        {% for l in links %}
+        <div class="logo-cel">
+            <a href="{{ l.link }}" target="_blank" rel="noopener noreferrer" class="logo-redondo" title="{{ l.nome|default:l.link }}">
+                {% if l.imagem %}<img src="{% url 'links_logo' l.id %}" alt="{{ l.nome }}">{% else %}<span class="logo-nome">{{ l.nome }}</span>{% endif %}
+            </a>
+            {% if pode_gerenciar %}
+            <div class="logo-acoes">
+                <button type="button" class="btn btn-sm btn-light border" title="Editar"
+                        data-id="{{ l.id }}" data-nome="{{ l.nome }}" data-link="{{ l.link }}" data-tem-foto="{% if l.imagem %}1{% endif %}"
+                        onclick="abrirLink(this)"><i class="fas fa-pen"></i></button>
+                <button type="button" class="btn btn-sm btn-light border text-danger" title="Excluir"
+                        onclick="excluirLink({{ l.id }})"><i class="fas fa-trash"></i></button>
+            </div>
+            {% endif %}
+        </div>
+        {% empty %}
+        <p class="text-muted">Nenhum link cadastrado ainda.{% if pode_gerenciar %} Clique em "Adicionar link".{% endif %}</p>
+        {% endfor %}
+    </div>
+</div>
+
+{% if pode_gerenciar %}
+<div class="modal fade" id="modalLink" tabindex="-1">
+    <div class="modal-dialog"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title" id="tituloLink">Adicionar link</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body">
+            <input type="hidden" id="linkId">
+            <div class="mb-3">
+                <label class="form-label fw-bold">Foto (logo)</label>
+                <input type="file" id="linkFoto" class="form-control" accept=".png,.jpg,.jpeg,.gif,.webp">
+                <div class="form-check mt-2" id="boxRemoverFoto" style="display:none;">
+                    <input class="form-check-input" type="checkbox" id="linkRemoverFoto"><label class="form-check-label" for="linkRemoverFoto">Remover a foto atual</label>
+                </div>
+                <div class="form-text">Se tiver foto, só a foto aparece. Sem foto, aparece o nome.</div>
+            </div>
+            <div class="mb-3"><label class="form-label fw-bold">Nome</label><input type="text" id="linkNome" class="form-control" maxlength="80"></div>
+            <div class="mb-1"><label class="form-label fw-bold">Link</label><input type="url" id="linkUrl" class="form-control" placeholder="https://..." maxlength="500"></div>
+            <div class="text-danger small mt-2" id="erroLink"></div>
+        </div>
+        <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-success" id="btnSalvarLink" onclick="salvarLink()">Salvar</button></div>
+    </div></div>
+</div>
+{% endif %}
+
+<style>
+    .grade-logos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.5rem; justify-items: center; max-width: 900px; margin: 0 auto 2rem; }
+    @media (max-width: 767.98px) { .grade-logos { grid-template-columns: repeat(2, 1fr); } }
+    .logo-cel { display: flex; flex-direction: column; align-items: center; gap: .4rem; width: 100%; }
+    .logo-redondo { width: 150px; height: 150px; max-width: 100%; aspect-ratio: 1; border-radius: 50%; background: #fff; border: 1px solid #e3e6ea; box-shadow: 0 2px 6px rgba(0,0,0,.08); display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 18px; text-decoration: none; transition: transform .15s, box-shadow .15s; }
+    .logo-redondo:hover { transform: translateY(-3px); box-shadow: 0 6px 14px rgba(0,0,0,.15); }
+    .logo-redondo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .logo-nome { font-weight: 700; color: #333; text-align: center; font-size: .95rem; line-height: 1.2; word-break: break-word; }
+    .logo-acoes { display: flex; gap: .3rem; }
+</style>
+{% endblock %}
+
+{% block scripts %}
+{% if pode_gerenciar %}
+<script>
+    var modalLink;
+    function abrirLink(btn) {
+        modalLink = modalLink || new bootstrap.Modal(document.getElementById('modalLink'));
+        document.getElementById('erroLink').textContent = '';
+        document.getElementById('linkFoto').value = '';
+        document.getElementById('linkRemoverFoto').checked = false;
+        var edit = !!btn;
+        document.getElementById('tituloLink').textContent = edit ? 'Editar link' : 'Adicionar link';
+        document.getElementById('linkId').value = edit ? btn.dataset.id : '';
+        document.getElementById('linkNome').value = edit ? btn.dataset.nome : '';
+        document.getElementById('linkUrl').value = edit ? btn.dataset.link : '';
+        document.getElementById('boxRemoverFoto').style.display = (edit && btn.dataset.temFoto) ? '' : 'none';
+        modalLink.show();
+    }
+    function salvarLink() {
+        var f = new FormData();
+        f.append('id', document.getElementById('linkId').value);
+        f.append('nome', document.getElementById('linkNome').value);
+        f.append('link', document.getElementById('linkUrl').value);
+        if (document.getElementById('linkRemoverFoto').checked) f.append('remover_foto', '1');
+        var foto = document.getElementById('linkFoto').files[0];
+        if (foto) f.append('foto', foto);
+        var btn = document.getElementById('btnSalvarLink'); btn.disabled = true;
+        fetch("{% url 'links_salvar' grupo %}", { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' }, body: f })
+            .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+            .then(function (x) {
+                if (x.ok && x.d.ok) { location.reload(); return; }
+                document.getElementById('erroLink').textContent = x.d.erro || 'Não foi possível salvar.'; btn.disabled = false;
+            })
+            .catch(function () { document.getElementById('erroLink').textContent = 'Falha de conexão.'; btn.disabled = false; });
+    }
+    function excluirLink(id) {
+        if (!confirm('Excluir este link?')) return;
+        fetch("{% url 'links_excluir' grupo 0 %}".replace('/0/', '/' + id + '/'), { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' } })
+            .then(function (r) { if (r.ok) location.reload(); else alert('Não foi possível excluir.'); });
+    }
+</script>
+{% endif %}
+{% endblock %}
