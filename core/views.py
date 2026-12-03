@@ -112,7 +112,9 @@ def ler_excel_robusto(arquivo, dtype=None):
 def home(request):
     from .favoritos import LIMITE_FAVORITOS, favoritos_na_ordem
     favoritos = favoritos_na_ordem(request.user)
-    return render(request, 'core/home.html', {'favoritos': favoritos, 'limite_favoritos': LIMITE_FAVORITOS})
+    from .views_links import pode_gerenciar_links
+    return render(request, 'core/home.html', {'favoritos': favoritos, 'limite_favoritos': LIMITE_FAVORITOS,
+                                              'pode_gerenciar_links': pode_gerenciar_links(request.user)})
 
 # 3. FUNÇÕES DE EXCLUSÃO
 

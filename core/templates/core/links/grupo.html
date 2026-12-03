@@ -82,6 +82,9 @@
 {% if pode_gerenciar %}
 <script>
     var modalLink;
+    if (new URLSearchParams(location.search).get('novo') === '1') {
+        document.addEventListener('DOMContentLoaded', function () { abrirLink(); });
+    }
     function abrirLink(btn) {
         modalLink = modalLink || new bootstrap.Modal(document.getElementById('modalLink'));
         document.getElementById('erroLink').textContent = '';

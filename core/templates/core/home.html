@@ -19,6 +19,9 @@
     <div class="vendas-grid" id="grade-favoritos">
         {# Card fixo (padrão para todos): não é favorito, não arrasta e não conta no limite #}
         <div class="fixo-links">
+            {% if pode_gerenciar_links %}
+            <a href="{% url 'links_grupo' 'cocen' %}?novo=1" class="btn-estrela ativo" title="Adicionar novo link" draggable="false"><i class="fas fa-pencil-alt ignorar-icone-global"></i></a>
+            {% endif %}
             <a href="{% url 'links_index' %}" class="link-card" draggable="false">
                 <div class="card card-menu h-100">
                     <div class="card-body text-center p-4">
@@ -55,7 +58,8 @@
 
 <style>
     .vendas-grid { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: minmax(var(--altura-card), 1fr); gap: var(--espaco-entre-cards); margin-bottom: 1rem; }
-    .fixo-links { height: 100%; }
+    .fixo-links { position: relative; height: 100%; }
+    .fixo-links > a.btn-estrela { text-decoration: none; display: flex; align-items: center; justify-content: center; }
     .fixo-links > a.link-card { display: block; height: 100%; }
     @media (max-width: 991.98px) { .vendas-grid { grid-template-columns: repeat(2, 1fr); } }
 </style>
