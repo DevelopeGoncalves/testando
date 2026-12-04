@@ -1,6 +1,6 @@
 {% extends 'core/layout.html' %}
 
-{% block title %}Início - Integra Banescor{% endblock %}
+{% block title %}Início - I Banescor{% endblock %}
 
 {% block breadcrumb %}
     <span style="font-size: 1rem; font-weight: normal;">
@@ -17,7 +17,7 @@
     </div>
 
     <div class="vendas-grid" id="grade-favoritos">
-        {# Card fixo (padrão para todos): não é favorito, não arrasta e não conta no limite #}
+        {# Card fixo (padrão para todos): cor do lapis abaixo #}
         <div class="fixo-links">
             {% if pode_gerenciar_links %}
             <a href="{% url 'links_grupo' 'cocen' %}?novo=1" class="btn-estrela ativo" title="Adicionar novo link" draggable="false"><i class="fas fa-pencil-alt ignorar-icone-global"></i></a>
@@ -61,6 +61,8 @@
     .fixo-links { position: relative; height: 100%; }
     .fixo-links > a.btn-estrela { text-decoration: none; display: flex; align-items: center; justify-content: center; }
     .fixo-links > a.link-card { display: block; height: 100%; }
+    .fixo-links > a.btn-estrela.ativo,
+    .fixo-links > a.btn-estrela.ativo i { color: #fbc106 !important; }
     @media (max-width: 991.98px) { .vendas-grid { grid-template-columns: repeat(2, 1fr); } }
 </style>
 {% endblock %}
