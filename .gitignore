@@ -16,8 +16,6 @@ db.sqlite3
 # Pasta de analise local: tem planilha com dados reais de clientes (CPF, financeiro) - nao versionar
 /analise/
 
-# Anexos (PDF/imagem) do acompanhamento da Emissao: documentos de clientes - nao versionar
-/anexos_emissao/
+# Pasta anexos/: anexos da Emissao (documentos de clientes) e anexos/logos (logos dos Links favoritos) - nao versionar
+/anexos/
 
-# Logos dos Links favoritos (imagens enviadas pelos usuarios) - nao versionar
-/logos_links/

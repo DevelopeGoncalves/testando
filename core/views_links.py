@@ -2,10 +2,13 @@
 direto ao site. Todos os usuários veem e clicam; só gestor/superuser cadastra, edita e apaga."""
 import os
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db.models import Max
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.urls import reverse
 from django.shortcuts import get_object_or_404, render
+from django.utils.text import slugify
 from django.views.decorators.http import require_POST
 
 from .models import LinkFavorito, PerfilUsuario
@@ -40,6 +43,37 @@ def pode_gerenciar_links(user):
     )
 
 
+def pode_gerenciar_fotos(user):
+    """Só o superusuário envia fotos novas e escolhe fotos da biblioteca (pasta anexos/logos)."""
+    return bool(user.is_superuser)
+
+
+def _pasta_logos():
+    return os.path.realpath(str(settings.BASE_DIR / 'anexos' / 'logos'))
+
+
+def _caminho_seguro_logo(nome):
+    """Caminho absoluto de uma logo da biblioteca, ou None se o nome for inválido/fora da pasta."""
+    if not nome or os.path.splitext(nome)[1].lower() not in LOGO_TIPOS:
+        return None
+    base = _pasta_logos()
+    caminho = os.path.realpath(os.path.join(base, nome))
+    if not caminho.startswith(base + os.sep) or not os.path.isfile(caminho):
+        return None
+    return caminho
+
+
+def listar_biblioteca():
+    """Nomes (relativos à pasta anexos/logos) de todas as imagens já salvas."""
+    base = _pasta_logos()
+    achados = []
+    for raiz, _, arquivos in os.walk(base):
+        for a in arquivos:
+            if os.path.splitext(a)[1].lower() in LOGO_TIPOS:
+                achados.append(os.path.relpath(os.path.join(raiz, a), base).replace(os.sep, '/'))
+    return sorted(achados, key=str.lower)
+
+
 def _validar_logo(arquivo):
     extensao = os.path.splitext(arquivo.name)[1].lower()
     if extensao not in LOGO_TIPOS:
@@ -71,6 +105,7 @@ def links_grupo(request, grupo):
         'grupo': grupo, 'info': info,
         'links': LinkFavorito.objects.filter(grupo=grupo),
         'pode_gerenciar': pode_gerenciar_links(request.user),
+        'pode_fotos': pode_gerenciar_fotos(request.user),
     })
 
 
@@ -88,8 +123,12 @@ def links_salvar(request, grupo):
 
     nome = (request.POST.get('nome') or '').strip()[:80]
     link = (request.POST.get('link') or '').strip()
-    foto = request.FILES.get('foto')
-    remover_foto = request.POST.get('remover_foto') == '1'
+    # Foto: só o superusuário mexe (enviar nova, escolher da biblioteca ou remover). Para o
+    # gestor esses campos são ignorados: ele só altera nome e link.
+    pode_fotos = pode_gerenciar_fotos(request.user)
+    foto = request.FILES.get('foto') if pode_fotos else None
+    existente = (request.POST.get('foto_existente') or '').strip() if pode_fotos else ''
+    remover_foto = pode_fotos and request.POST.get('remover_foto') == '1'
 
     if not link.lower().startswith(('http://', 'https://')) or len(link) > 500 or ' ' in link:
         return JsonResponse({'ok': False, 'erro': 'Informe um link válido, começando com http:// ou https://.'}, status=400)
@@ -97,9 +136,11 @@ def links_salvar(request, grupo):
         erro = _validar_logo(foto)
         if erro:
             return JsonResponse({'ok': False, 'erro': erro}, status=400)
-    tera_foto = bool(foto) or (bool(editando and editando.imagem) and not remover_foto)
+    if existente and not foto and not _caminho_seguro_logo(existente):
+        return JsonResponse({'ok': False, 'erro': 'A foto escolhida não existe mais na pasta de logos.'}, status=400)
+    tera_foto = bool(foto) or bool(existente) or (bool(editando and editando.imagem) and not remover_foto)
     if not nome and not tera_foto:
-        return JsonResponse({'ok': False, 'erro': 'Informe a foto ou o nome.'}, status=400)
+        return JsonResponse({'ok': False, 'erro': 'Informe o nome (ou a foto, se você for superusuário).'}, status=400)
 
     if editando:
         item = editando
@@ -108,13 +149,16 @@ def links_salvar(request, grupo):
         item = LinkFavorito(grupo=grupo, ordem=(ultima or 0) + 1)
     item.nome = nome
     item.link = link
-    if not item.pk:
-        item.save()  # precisa do ID antes de gravar a foto (LOGO-<id>)
-    if foto or remover_foto:
-        if item.imagem:
-            item.imagem.delete(save=False)
+    # A foto só é referenciada: o arquivo fica na biblioteca (anexos/logos) e pode servir a
+    # vários links, então excluir/trocar um link nunca apaga o arquivo da pasta.
+    if remover_foto:
+        item.imagem = ''
+    if existente and not foto:
+        item.imagem = existente
     if foto:
-        item.imagem.save(foto.name, foto, save=False)
+        extensao = os.path.splitext(foto.name)[1].lower()
+        base = slugify(os.path.splitext(os.path.basename(foto.name))[0])[:60] or 'logo'
+        item.imagem = item.imagem.storage.save(base + extensao, foto)  # nome repetido ganha sufixo
     item.save()
     return JsonResponse({'ok': True})
 
@@ -125,23 +169,39 @@ def links_excluir(request, grupo, id):
     if not pode_gerenciar_links(request.user):
         return JsonResponse({'ok': False, 'erro': 'Só gestor ou superusuário pode alterar os links.'}, status=403)
     item = get_object_or_404(LinkFavorito, id=id, grupo=grupo)
-    if item.imagem:
-        item.imagem.delete(save=False)
-    item.delete()
+    item.delete()  # a foto continua na biblioteca (anexos/logos) para outros links
     return JsonResponse({'ok': True})
 
 
 @login_required
 def links_logo(request, id):
     item = get_object_or_404(LinkFavorito, id=id)
-    if not item.imagem:
+    caminho = _caminho_seguro_logo(item.imagem.name) if item.imagem else None
+    if not caminho:
         raise Http404
-    try:
-        arquivo = item.imagem.open('rb')
-    except FileNotFoundError:
-        raise Http404
-    extensao = os.path.splitext(item.imagem.name)[1].lower()
-    resposta = FileResponse(arquivo, content_type=LOGO_CONTENT_TYPE.get(extensao, 'application/octet-stream'))
+    return _resposta_imagem(caminho)
+
+
+def _resposta_imagem(caminho):
+    extensao = os.path.splitext(caminho)[1].lower()
+    resposta = FileResponse(open(caminho, 'rb'), content_type=LOGO_CONTENT_TYPE.get(extensao, 'application/octet-stream'))
     resposta['X-Content-Type-Options'] = 'nosniff'
     resposta['Cache-Control'] = 'private, max-age=300'
     return resposta
+
+
+@login_required
+def links_biblioteca(request):
+    """Lista as imagens já salvas em anexos/logos (só superusuário, para o botão 'Fotos já salvas')."""
+    if not pode_gerenciar_fotos(request.user):
+        return JsonResponse({'ok': False, 'erro': 'Acesso negado.'}, status=403)
+    return JsonResponse({'ok': True, 'fotos': [
+        {'nome': n, 'url': reverse('links_logo_arquivo', args=[n])} for n in listar_biblioteca()]})
+
+
+@login_required
+def links_logo_arquivo(request, nome):
+    caminho = _caminho_seguro_logo(nome)
+    if not caminho:
+        raise Http404
+    return _resposta_imagem(caminho)

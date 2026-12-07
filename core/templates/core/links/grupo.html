@@ -53,14 +53,22 @@
         <div class="modal-header"><h5 class="modal-title" id="tituloLink">Adicionar link</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
         <div class="modal-body">
             <input type="hidden" id="linkId">
+            {% if pode_fotos %}
             <div class="mb-3">
                 <label class="form-label fw-bold">Foto (logo)</label>
-                <input type="file" id="linkFoto" class="form-control" accept=".png,.jpg,.jpeg,.gif,.webp">
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <label class="btn btn-outline-secondary btn-sm mb-0" for="linkFoto"><i class="fas fa-upload"></i> Adicionar foto do local</label>
+                    <input type="file" id="linkFoto" class="d-none" accept=".png,.jpg,.jpeg,.gif,.webp" onchange="escolherArquivo(this)">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="abrirBiblioteca()"><i class="fas fa-images"></i> Fotos já salvas</button>
+                    <span class="small text-muted" id="fotoEscolhida"></span>
+                </div>
+                <div id="biblioteca" class="biblioteca mt-2" style="display:none;"></div>
                 <div class="form-check mt-2" id="boxRemoverFoto" style="display:none;">
                     <input class="form-check-input" type="checkbox" id="linkRemoverFoto"><label class="form-check-label" for="linkRemoverFoto">Remover a foto atual</label>
                 </div>
                 <div class="form-text">Se tiver foto, só a foto aparece. Sem foto, aparece o nome.</div>
             </div>
+            {% endif %}
             <div class="mb-3"><label class="form-label fw-bold">Nome</label><input type="text" id="linkNome" class="form-control" maxlength="80"></div>
             <div class="mb-1"><label class="form-label fw-bold">Link</label><input type="url" id="linkUrl" class="form-control" placeholder="https://..." maxlength="500"></div>
             <div class="text-danger small mt-2" id="erroLink"></div>
@@ -139,6 +147,10 @@
         word-break: break-word;
     }
 
+    .biblioteca { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: .5rem; max-height: 220px; overflow-y: auto; border: 1px solid #e3e6ea; border-radius: .5rem; padding: .5rem; }
+    .biblioteca button { width: 72px; height: 72px; border-radius: 50%; border: 2px solid #e3e6ea; background: #fff; padding: 6px; cursor: pointer; }
+    .biblioteca button.sel { border-color: #198754; box-shadow: 0 0 0 2px rgba(25,135,84,.35); }
+    .biblioteca img { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
     .logo-acoes {
         display: flex;
         gap: .35rem;
@@ -149,31 +161,67 @@
 {% block scripts %}
 {% if pode_gerenciar %}
 <script>
-    var modalLink;
+    var modalLink, fotoExistente = '';
     if (new URLSearchParams(location.search).get('novo') === '1') {
         document.addEventListener('DOMContentLoaded', function () { abrirLink(); });
     }
     function abrirLink(btn) {
         modalLink = modalLink || new bootstrap.Modal(document.getElementById('modalLink'));
         document.getElementById('erroLink').textContent = '';
+        var edit = !!btn;
+        fotoExistente = '';
+        {% if pode_fotos %}
         document.getElementById('linkFoto').value = '';
         document.getElementById('linkRemoverFoto').checked = false;
-        var edit = !!btn;
+        document.getElementById('fotoEscolhida').textContent = '';
+        document.getElementById('biblioteca').style.display = 'none';
+        document.getElementById('boxRemoverFoto').style.display = (edit && btn.dataset.temFoto) ? '' : 'none';
+        {% endif %}
         document.getElementById('tituloLink').textContent = edit ? 'Editar link' : 'Adicionar link';
         document.getElementById('linkId').value = edit ? btn.dataset.id : '';
         document.getElementById('linkNome').value = edit ? btn.dataset.nome : '';
         document.getElementById('linkUrl').value = edit ? btn.dataset.link : '';
-        document.getElementById('boxRemoverFoto').style.display = (edit && btn.dataset.temFoto) ? '' : 'none';
         modalLink.show();
     }
+    {% if pode_fotos %}
+    function escolherArquivo(inp) {
+        // Enviar uma foto nova substitui qualquer escolha da biblioteca
+        fotoExistente = '';
+        document.querySelectorAll('#biblioteca button.sel').forEach(function (b) { b.classList.remove('sel'); });
+        document.getElementById('fotoEscolhida').textContent = inp.files[0] ? inp.files[0].name : '';
+    }
+    function abrirBiblioteca() {
+        var box = document.getElementById('biblioteca');
+        if (box.style.display !== 'none') { box.style.display = 'none'; return; }
+        box.style.display = ''; box.textContent = 'Carregando...';
+        fetch("{% url 'links_biblioteca' %}").then(function (r) { return r.json(); }).then(function (d) {
+            box.textContent = '';
+            if (!d.fotos || !d.fotos.length) { box.textContent = 'Nenhuma foto salva ainda.'; return; }
+            d.fotos.forEach(function (f) {
+                var b = document.createElement('button'); b.type = 'button'; b.title = f.nome;
+                var img = document.createElement('img'); img.src = f.url; img.alt = f.nome; b.appendChild(img);
+                b.onclick = function () {
+                    document.querySelectorAll('#biblioteca button.sel').forEach(function (x) { x.classList.remove('sel'); });
+                    b.classList.add('sel'); fotoExistente = f.nome;
+                    document.getElementById('linkFoto').value = '';
+                    document.getElementById('fotoEscolhida').textContent = f.nome;
+                };
+                box.appendChild(b);
+            });
+        }).catch(function () { box.textContent = 'Não foi possível carregar as fotos.'; });
+    }
+    {% endif %}
     function salvarLink() {
         var f = new FormData();
         f.append('id', document.getElementById('linkId').value);
         f.append('nome', document.getElementById('linkNome').value);
         f.append('link', document.getElementById('linkUrl').value);
+        {% if pode_fotos %}
         if (document.getElementById('linkRemoverFoto').checked) f.append('remover_foto', '1');
         var foto = document.getElementById('linkFoto').files[0];
         if (foto) f.append('foto', foto);
+        else if (fotoExistente) f.append('foto_existente', fotoExistente);
+        {% endif %}
         var btn = document.getElementById('btnSalvarLink'); btn.disabled = true;
         fetch("{% url 'links_salvar' grupo %}", { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' }, body: f })
             .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })

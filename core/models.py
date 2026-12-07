@@ -478,7 +478,7 @@ class LigacaoIndicacao(models.Model):
 def storage_anexos_emissao():
     # Pasta propria, FORA de static/ e de qualquer pasta servida direto pelo
     # servidor: os anexos so saem pela view que confere login e permissao.
-    return FileSystemStorage(location=str(settings.BASE_DIR / 'anexos_emissao'))
+    return FileSystemStorage(location=str(settings.BASE_DIR / 'anexos'))
 
 
 def caminho_anexo_emissao(instance, filename):
@@ -1268,13 +1268,13 @@ class FavoritoUsuario(models.Model):
 # em "grupos" (hoje só o COCEN). Só gestor/superuser cadastra; todos os usuários veem e clicam. ---
 def storage_logos_links():
     # Pasta propria fora de static/: as logos so saem pela view que confere o login.
-    return FileSystemStorage(location=str(settings.BASE_DIR / 'logos_links'))
+    return FileSystemStorage(location=str(settings.BASE_DIR / 'anexos' / 'logos'))
 
 
 def caminho_logo_link(instance, filename):
-    # Nome em disco = ID do sistema (LOGO-<id>.<extensão>), nunca o nome enviado pelo usuário.
-    extensao = os.path.splitext(filename)[1].lower()
-    return f'{instance.grupo}/LOGO-{instance.id:06d}{extensao}'
+    # As logos ficam todas em anexos/logos (biblioteca única, uma foto serve para qualquer link).
+    # O nome é gravado pela própria view (links_salvar); aqui só devolvemos o nome simples.
+    return os.path.basename(filename)
 
 
 class LinkFavorito(models.Model):

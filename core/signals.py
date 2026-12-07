@@ -42,7 +42,7 @@ def criar_financeiro_habitacional(sender, instance, created, **kwargs):
 
 
 # Anexo do acompanhamento da Emissão: se o acompanhamento for excluído, apaga também o arquivo
-# da pasta anexos_emissao/ (pra não acumular lixo no servidor).
+# da pasta anexos/ (pra não acumular lixo no servidor).
 @receiver(post_delete, sender=AcompanhamentoEmissao)
 def apagar_arquivo_do_anexo(sender, instance, **kwargs):
     if instance.anexo:
