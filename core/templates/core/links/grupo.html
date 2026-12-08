@@ -70,7 +70,7 @@
             </div>
             {% endif %}
             <div class="mb-3"><label class="form-label fw-bold">Nome <span class="text-danger">*</span></label><input type="text" id="linkNome" class="form-control" maxlength="80" required><div class="form-text">Obrigatório: os cards ficam em ordem alfabética pelo nome.</div></div>
-            <div class="mb-1"><label class="form-label fw-bold">Link</label><input type="url" id="linkUrl" class="form-control" placeholder="https://..." maxlength="500"></div>
+            <div class="mb-1"><label class="form-label fw-bold">Link <span class="text-danger">*</span></label><input type="url" id="linkUrl" class="form-control" placeholder="https://..." maxlength="500" required></div>
             <div class="text-danger small mt-2" id="erroLink"></div>
         </div>
         <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-success" id="btnSalvarLink" onclick="salvarLink()">Salvar</button></div>
