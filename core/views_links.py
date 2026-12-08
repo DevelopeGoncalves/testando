@@ -1,6 +1,7 @@
 """Links favoritos: card fixo da página inicial com logos clicáveis (ex.: seguradoras) que levam
 direto ao site. Todos os usuários veem e clicam; só gestor/superuser cadastra, edita e apaga."""
 import os
+import unicodedata
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
@@ -96,6 +97,16 @@ def links_index(request):
     return render(request, 'core/links/index.html', {'grupos': grupos})
 
 
+def _chave_alfabetica(nome):
+    # Sem acento e sem diferença de maiúscula/minúscula; links antigos sem nome vão para o fim.
+    sem_acento = ''.join(c for c in unicodedata.normalize('NFD', nome) if unicodedata.category(c) != 'Mn')
+    return (not nome, sem_acento.casefold())
+
+
+def _links_em_ordem_alfabetica(grupo):
+    return sorted(LinkFavorito.objects.filter(grupo=grupo), key=lambda l: (_chave_alfabetica(l.nome), l.id))
+
+
 @login_required
 def links_grupo(request, grupo):
     info = GRUPOS_LINKS.get(grupo)
@@ -103,7 +114,7 @@ def links_grupo(request, grupo):
         raise Http404
     return render(request, 'core/links/grupo.html', {
         'grupo': grupo, 'info': info,
-        'links': LinkFavorito.objects.filter(grupo=grupo),
+        'links': _links_em_ordem_alfabetica(grupo),
         'pode_gerenciar': pode_gerenciar_links(request.user),
         'pode_fotos': pode_gerenciar_fotos(request.user),
     })
@@ -138,9 +149,8 @@ def links_salvar(request, grupo):
             return JsonResponse({'ok': False, 'erro': erro}, status=400)
     if existente and not foto and not _caminho_seguro_logo(existente):
         return JsonResponse({'ok': False, 'erro': 'A foto escolhida não existe mais na pasta de logos.'}, status=400)
-    tera_foto = bool(foto) or bool(existente) or (bool(editando and editando.imagem) and not remover_foto)
-    if not nome and not tera_foto:
-        return JsonResponse({'ok': False, 'erro': 'Informe o nome (ou a foto, se você for superusuário).'}, status=400)
+    if not nome:
+        return JsonResponse({'ok': False, 'erro': 'Informe o nome (obrigatório: os cards ficam em ordem alfabética pelo nome).'}, status=400)
 
     if editando:
         item = editando

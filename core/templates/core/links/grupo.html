@@ -66,10 +66,10 @@
                 <div class="form-check mt-2" id="boxRemoverFoto" style="display:none;">
                     <input class="form-check-input" type="checkbox" id="linkRemoverFoto"><label class="form-check-label" for="linkRemoverFoto">Remover a foto atual</label>
                 </div>
-                <div class="form-text">Se tiver foto, só a foto aparece. Sem foto, aparece o nome.</div>
+                <div class="form-text">Se tiver foto, só a foto aparece. Sem foto, aparece o nome. O nome é sempre obrigatório.</div>
             </div>
             {% endif %}
-            <div class="mb-3"><label class="form-label fw-bold">Nome</label><input type="text" id="linkNome" class="form-control" maxlength="80"></div>
+            <div class="mb-3"><label class="form-label fw-bold">Nome <span class="text-danger">*</span></label><input type="text" id="linkNome" class="form-control" maxlength="80" required><div class="form-text">Obrigatório: os cards ficam em ordem alfabética pelo nome.</div></div>
             <div class="mb-1"><label class="form-label fw-bold">Link</label><input type="url" id="linkUrl" class="form-control" placeholder="https://..." maxlength="500"></div>
             <div class="text-danger small mt-2" id="erroLink"></div>
         </div>
@@ -212,6 +212,7 @@
     }
     {% endif %}
     function salvarLink() {
+        if (!document.getElementById('linkNome').value.trim()) { document.getElementById('erroLink').textContent = 'Informe o nome.'; return; }
         var f = new FormData();
         f.append('id', document.getElementById('linkId').value);
         f.append('nome', document.getElementById('linkNome').value);
