@@ -1294,7 +1294,7 @@
         colunasExtras = colunasExtras || [];
         var linhas = [];
         tableInstance.rows({ search: 'applied' }).every(function() {
-            if (filtroLinha && !filtroLinha(this.data())) return;
+            if (filtroLinha && !filtroLinha(this.data(), this.node())) return;
             linhas.push({ dados: this.data(), no: this.node() });
         });
         var csvContent = "\uFEFF"; 
@@ -1365,12 +1365,12 @@
             cols.push({ idx: this.index(), titulo: txt });
         });
         var linhas = [];
-        tableInstance.rows({ search: 'applied' }).every(function() { linhas.push(this.data()); });
+        tableInstance.rows({ search: 'applied' }).every(function() { linhas.push({ d: this.data(), no: this.node() }); });
 
         cols.forEach(function(c) {
             var valores = {}, vazios = 0, datas = 0;
-            linhas.forEach(function(d) {
-                var t = _textoCelulaExport(d[c.idx]);
+            linhas.forEach(function(l) {
+                var t = _textoCelulaExport(l.d[c.idx]);
                 if (!t) { vazios++; return; }
                 valores[t] = (valores[t] || 0) + 1;
                 if (_dataBR(t)) datas++;
@@ -1381,7 +1381,21 @@
             c.ehLista = !c.ehData && c.qtdDistintos > 1 && c.qtdDistintos <= 30 &&
                         (c.qtdDistintos <= 8 || c.qtdDistintos <= linhas.length / 2);
         });
-        var colsData = cols.filter(function(c) { return c.ehData; });
+        // Campos de data do filtro: cada coluna de data da tela (ex.: Cadastrado em) e, nas telas com
+        // ligações, a "Data da venda" = data/hora da ligação em que a venda foi realizada (Central ou
+        // AGN); a ligação mais recente vem primeiro na linha.
+        var camposData = cols.filter(function(c) { return c.ehData; }).map(function(c) {
+            return { id: 'c' + c.idx, titulo: c.titulo, iso: function(d) { return _dataBR(_textoCelulaExport(d[c.idx])); } };
+        });
+        if (linhas.some(function(l) { return l.no && l.no.querySelector('.dados-ligacoes-extras .extra-item-ligacao'); })) {
+            camposData.push({ id: 'venda', titulo: 'Data da venda', iso: function(d, no) {
+                var itens = no ? no.querySelectorAll('.dados-ligacoes-extras .extra-item-ligacao') : [];
+                for (var i = 0; i < itens.length; i++) {
+                    if (itens[i].dataset.vendaCentral === '1' || itens[i].dataset.agn === '1') return (itens[i].dataset.data || '').slice(0, 10);
+                }
+                return '';
+            } });
+        }
         var colsLista = cols.filter(function(c) { return c.ehLista; });
 
         var el = document.getElementById('modalExportarFiltros');
@@ -1390,14 +1404,16 @@
         var html = '<div class="modal fade" id="modalExportarFiltros" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">' +
             '<div class="modal-header"><h5 class="modal-title"><i class="fas fa-filter"></i> Exportar - escolha o que vai na planilha</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
             '<div class="modal-body">';
-        if (colsData.length) {
-            html += '<div class="mb-4"><h6 class="fw-bold">Período</h6><div class="row g-2 align-items-end">' +
-                '<div class="col-md-4"><label class="form-label small mb-1">Filtrar pela data de</label><select class="form-select" id="expColData">' +
-                colsData.map(function(c) { return '<option value="' + c.idx + '">' + esc(c.titulo) + '</option>'; }).join('') + '</select></div>' +
-                '<div class="col-md-3"><label class="form-label small mb-1">Data inicial</label><input type="date" class="form-control" id="expDe"></div>' +
-                '<div class="col-md-3"><label class="form-label small mb-1">Data final</label><input type="date" class="form-control" id="expAte"></div>' +
-                '<div class="col-md-2"><button type="button" class="btn btn-outline-secondary w-100" id="expLimparData">Limpar datas</button></div>' +
-                '</div></div>';
+        if (camposData.length) {
+            html += '<div class="mb-4"><h6 class="fw-bold">Período</h6>';
+            camposData.forEach(function(cd) {
+                html += '<div class="row g-2 align-items-end mb-2"><div class="col-md-4"><label class="form-label small mb-1 fw-bold">' + esc(cd.titulo) + '</label>' +
+                    '<div class="small text-muted">de / até</div></div>' +
+                    '<div class="col-md-3"><label class="form-label small mb-1">Data inicial</label><input type="date" class="form-control exp-de" data-campo="' + cd.id + '"></div>' +
+                    '<div class="col-md-3"><label class="form-label small mb-1">Data final</label><input type="date" class="form-control exp-ate" data-campo="' + cd.id + '"></div>' +
+                    '<div class="col-md-2"><button type="button" class="btn btn-outline-secondary w-100 exp-limpar-data" data-campo="' + cd.id + '">Limpar</button></div></div>';
+            });
+            html += '</div>';
         }
         if (colsLista.length) {
             html += '<h6 class="fw-bold">Filtros</h6><div class="row g-3">';
@@ -1414,7 +1430,7 @@
             });
             html += '</div>';
         }
-        if (!colsData.length && !colsLista.length) html += '<p class="text-muted mb-0">Não há filtros disponíveis para esta tabela. Clique em Exportar para gerar a planilha completa.</p>';
+        if (!camposData.length && !colsLista.length) html += '<p class="text-muted mb-0">Não há filtros disponíveis para esta tabela. Clique em Exportar para gerar a planilha completa.</p>';
         html += '</div><div class="modal-footer justify-content-between"><span class="text-muted" id="expResumo"></span><div>' +
             '<button type="button" class="btn btn-secondary me-2" data-bs-dismiss="modal">Cancelar</button>' +
             '<button type="button" class="btn btn-success" id="expAplicar"><i class="fas fa-file-csv"></i> Aplicar e exportar</button></div></div></div></div></div>';
@@ -1422,20 +1438,21 @@
         el = document.getElementById('modalExportarFiltros');
 
         function criarFiltro() {
-            var colData = document.getElementById('expColData');
-            var de = (document.getElementById('expDe') || {}).value || '';
-            var ate = (document.getElementById('expAte') || {}).value || '';
-            var idxData = colData ? parseInt(colData.value, 10) : -1;
+            var periodos = camposData.map(function(cd) {
+                return { cd: cd,
+                         de: el.querySelector('.exp-de[data-campo="' + cd.id + '"]').value,
+                         ate: el.querySelector('.exp-ate[data-campo="' + cd.id + '"]').value };
+            }).filter(function(p) { return p.de || p.ate; });
             var permitidos = {};
             el.querySelectorAll('.exp-chk').forEach(function(chk) {
                 var ci = chk.getAttribute('data-col');
                 permitidos[ci] = permitidos[ci] || {};
                 if (chk.checked) permitidos[ci][chk.value] = true;
             });
-            return function(d) {
-                if (idxData >= 0 && (de || ate)) {
-                    var dt = _dataBR(_textoCelulaExport(d[idxData]));
-                    if (!dt || (de && dt < de) || (ate && dt > ate)) return false;
+            return function(d, no) {
+                for (var k = 0; k < periodos.length; k++) {
+                    var dt = periodos[k].cd.iso(d, no);
+                    if (!dt || (periodos[k].de && dt < periodos[k].de) || (periodos[k].ate && dt > periodos[k].ate)) return false;
                 }
                 for (var ci in permitidos) {
                     var t = _textoCelulaExport(d[parseInt(ci, 10)]);
@@ -1446,7 +1463,7 @@
         }
         function atualizarResumo() {
             var f = criarFiltro(), n = 0;
-            linhas.forEach(function(d) { if (f(d)) n++; });
+            linhas.forEach(function(l) { if (f(l.d, l.no)) n++; });
             document.getElementById('expResumo').textContent = n + ' de ' + linhas.length + ' registros serão exportados';
             document.getElementById('expAplicar').disabled = (n === 0);
         }
@@ -1461,9 +1478,12 @@
                 atualizarResumo();
             });
         });
-        var limpar = document.getElementById('expLimparData');
-        if (limpar) limpar.addEventListener('click', function() {
-            document.getElementById('expDe').value = ''; document.getElementById('expAte').value = ''; atualizarResumo();
+        el.querySelectorAll('.exp-limpar-data').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                el.querySelector('.exp-de[data-campo="' + btn.getAttribute('data-campo') + '"]').value = '';
+                el.querySelector('.exp-ate[data-campo="' + btn.getAttribute('data-campo') + '"]').value = '';
+                atualizarResumo();
+            });
         });
         document.getElementById('expAplicar').addEventListener('click', function() {
             var f = criarFiltro();
