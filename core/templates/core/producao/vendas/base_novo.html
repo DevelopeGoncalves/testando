@@ -24,7 +24,7 @@
                 <!-- alex: lixeira logo depois do Exportar. Excluir só no Base Novo/Emissão e SÓ para Gestor. -->
                 <button class="btn btn-danger me-1" onclick="confirmarExclusao('form-delete-base-novo')"><i class="fas fa-trash-alt"></i></button>
                 <!-- alex: Exportar SOMENTE para Gestor. Leitor e Editor não exportam. -->
-                <button class="btn btn-success me-1" onclick="exportarCSV('base_novo.csv', COLUNAS_EXTRAS_EXPORTACAO)"><i class="fas fa-file-csv"></i> Exportar</button>
+                <button class="btn btn-success me-1" onclick="exportarComFiltros('base_novo.csv', COLUNAS_EXTRAS_EXPORTACAO)"><i class="fas fa-file-csv"></i> Exportar</button>
                 {% endif %}
 
                 {% if usuario_pode_editar %}

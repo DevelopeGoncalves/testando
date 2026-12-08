@@ -1288,11 +1288,13 @@
     // colunasExtras (opcional): [{ titulo: 'Nome da coluna', valor: function(tr) { return 'texto'; } }]
     // - colunas que só existem na planilha exportada (não aparecem na tela), calculadas a
     // partir da linha (tr) da tabela.
-    window.exportarCSV = function(nomeArquivo, colunasExtras) {
+    // filtroLinha (opcional): function(dados) -> true/false; usado pelo pop-up de filtros da exportação.
+    window.exportarCSV = function(nomeArquivo, colunasExtras, filtroLinha) {
         if(!tableInstance) return;
         colunasExtras = colunasExtras || [];
         var linhas = [];
         tableInstance.rows({ search: 'applied' }).every(function() {
+            if (filtroLinha && !filtroLinha(this.data())) return;
             linhas.push({ dados: this.data(), no: this.node() });
         });
         var csvContent = "\uFEFF"; 
@@ -1338,6 +1340,139 @@
 
         registrarAuditoria("Exportou CSV", nomeArquivo);
     }
+
+    // ===== Exportar com filtros (telas de Produção > Vendas) =====
+    // Ao clicar em "Exportar" abre um pop-up com: período (de/até) numa coluna de data e, para as
+    // colunas com poucos valores diferentes (Produto, Status, Responsável...), a lista de valores
+    // para marcar o que entra na planilha. "Exportar" gera o arquivo só com o que foi escolhido
+    // (e respeita também os filtros que já estão aplicados na tabela).
+    function _textoCelulaExport(raw) {
+        if (raw && typeof raw === 'object') raw = (raw.display != null ? raw.display : (raw['@data-order'] || ''));
+        return raw ? raw.toString().replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() : '';
+    }
+    function _dataBR(txt) {
+        var m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(txt || '');
+        return m ? m[3] + '-' + m[2] + '-' + m[1] : '';
+    }
+    window.exportarComFiltros = function(nomeArquivo, colunasExtras) {
+        if (!tableInstance) return;
+        var cols = [];
+        tableInstance.columns(':visible').every(function() {
+            var th = $(this.header());
+            var btn = th.find('.excel-header-btn');
+            var txt = (btn.length ? btn.text() : th.text()).trim();
+            if (!txt || txt === 'Ações') return;
+            cols.push({ idx: this.index(), titulo: txt });
+        });
+        var linhas = [];
+        tableInstance.rows({ search: 'applied' }).every(function() { linhas.push(this.data()); });
+
+        cols.forEach(function(c) {
+            var valores = {}, vazios = 0, datas = 0;
+            linhas.forEach(function(d) {
+                var t = _textoCelulaExport(d[c.idx]);
+                if (!t) { vazios++; return; }
+                valores[t] = (valores[t] || 0) + 1;
+                if (_dataBR(t)) datas++;
+            });
+            c.valores = valores;
+            c.qtdDistintos = Object.keys(valores).length;
+            c.ehData = (linhas.length - vazios) > 0 && datas / (linhas.length - vazios) >= 0.5;
+            c.ehLista = !c.ehData && c.qtdDistintos > 1 && c.qtdDistintos <= 30 &&
+                        (c.qtdDistintos <= 8 || c.qtdDistintos <= linhas.length / 2);
+        });
+        var colsData = cols.filter(function(c) { return c.ehData; });
+        var colsLista = cols.filter(function(c) { return c.ehLista; });
+
+        var el = document.getElementById('modalExportarFiltros');
+        if (el) { bootstrap.Modal.getOrCreateInstance(el).dispose(); el.remove(); }
+        function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+        var html = '<div class="modal fade" id="modalExportarFiltros" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">' +
+            '<div class="modal-header"><h5 class="modal-title"><i class="fas fa-filter"></i> Exportar - escolha o que vai na planilha</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
+            '<div class="modal-body">';
+        if (colsData.length) {
+            html += '<div class="mb-4"><h6 class="fw-bold">Período</h6><div class="row g-2 align-items-end">' +
+                '<div class="col-md-4"><label class="form-label small mb-1">Filtrar pela data de</label><select class="form-select" id="expColData">' +
+                colsData.map(function(c) { return '<option value="' + c.idx + '">' + esc(c.titulo) + '</option>'; }).join('') + '</select></div>' +
+                '<div class="col-md-3"><label class="form-label small mb-1">Data inicial</label><input type="date" class="form-control" id="expDe"></div>' +
+                '<div class="col-md-3"><label class="form-label small mb-1">Data final</label><input type="date" class="form-control" id="expAte"></div>' +
+                '<div class="col-md-2"><button type="button" class="btn btn-outline-secondary w-100" id="expLimparData">Limpar datas</button></div>' +
+                '</div></div>';
+        }
+        if (colsLista.length) {
+            html += '<h6 class="fw-bold">Filtros</h6><div class="row g-3">';
+            colsLista.forEach(function(c) {
+                var chaves = Object.keys(c.valores).sort(function(a, b) { return a.localeCompare(b, 'pt-BR', { numeric: true }); });
+                html += '<div class="col-md-6 col-lg-4"><div class="border rounded p-2 h-100">' +
+                    '<div class="d-flex justify-content-between align-items-center mb-1"><strong class="small">' + esc(c.titulo) + '</strong>' +
+                    '<a href="#" class="small exp-todos" data-col="' + c.idx + '">marcar/desmarcar todos</a></div>' +
+                    '<div style="max-height:180px;overflow-y:auto;">' +
+                    chaves.map(function(v) {
+                        return '<div class="form-check"><input class="form-check-input exp-chk" type="checkbox" checked data-col="' + c.idx + '" value="' + esc(v) + '">' +
+                               '<label class="form-check-label small">' + esc(v) + ' <span class="text-muted">(' + c.valores[v] + ')</span></label></div>';
+                    }).join('') + '</div></div></div>';
+            });
+            html += '</div>';
+        }
+        if (!colsData.length && !colsLista.length) html += '<p class="text-muted mb-0">Não há filtros disponíveis para esta tabela. Clique em Exportar para gerar a planilha completa.</p>';
+        html += '</div><div class="modal-footer justify-content-between"><span class="text-muted" id="expResumo"></span><div>' +
+            '<button type="button" class="btn btn-secondary me-2" data-bs-dismiss="modal">Cancelar</button>' +
+            '<button type="button" class="btn btn-success" id="expAplicar"><i class="fas fa-file-csv"></i> Aplicar e exportar</button></div></div></div></div></div>';
+        document.body.insertAdjacentHTML('beforeend', html);
+        el = document.getElementById('modalExportarFiltros');
+
+        function criarFiltro() {
+            var colData = document.getElementById('expColData');
+            var de = (document.getElementById('expDe') || {}).value || '';
+            var ate = (document.getElementById('expAte') || {}).value || '';
+            var idxData = colData ? parseInt(colData.value, 10) : -1;
+            var permitidos = {};
+            el.querySelectorAll('.exp-chk').forEach(function(chk) {
+                var ci = chk.getAttribute('data-col');
+                permitidos[ci] = permitidos[ci] || {};
+                if (chk.checked) permitidos[ci][chk.value] = true;
+            });
+            return function(d) {
+                if (idxData >= 0 && (de || ate)) {
+                    var dt = _dataBR(_textoCelulaExport(d[idxData]));
+                    if (!dt || (de && dt < de) || (ate && dt > ate)) return false;
+                }
+                for (var ci in permitidos) {
+                    var t = _textoCelulaExport(d[parseInt(ci, 10)]);
+                    if (t && !permitidos[ci][t]) return false;
+                }
+                return true;
+            };
+        }
+        function atualizarResumo() {
+            var f = criarFiltro(), n = 0;
+            linhas.forEach(function(d) { if (f(d)) n++; });
+            document.getElementById('expResumo').textContent = n + ' de ' + linhas.length + ' registros serão exportados';
+            document.getElementById('expAplicar').disabled = (n === 0);
+        }
+        el.addEventListener('input', atualizarResumo);
+        el.addEventListener('change', atualizarResumo);
+        el.querySelectorAll('.exp-todos').forEach(function(a) {
+            a.addEventListener('click', function(e) {
+                e.preventDefault();
+                var chks = el.querySelectorAll('.exp-chk[data-col="' + a.getAttribute('data-col') + '"]');
+                var todos = Array.prototype.every.call(chks, function(c) { return c.checked; });
+                chks.forEach(function(c) { c.checked = !todos; });
+                atualizarResumo();
+            });
+        });
+        var limpar = document.getElementById('expLimparData');
+        if (limpar) limpar.addEventListener('click', function() {
+            document.getElementById('expDe').value = ''; document.getElementById('expAte').value = ''; atualizarResumo();
+        });
+        document.getElementById('expAplicar').addEventListener('click', function() {
+            var f = criarFiltro();
+            bootstrap.Modal.getOrCreateInstance(el).hide();
+            exportarCSV(nomeArquivo, colunasExtras, f);
+        });
+        atualizarResumo();
+        bootstrap.Modal.getOrCreateInstance(el).show();
+    };
 
     // Trava contra envio repetido: depois que um formulário é enviado (passou nas validações da
     // tela), novos envios do MESMO formulário são ignorados por alguns segundos. Evita registros
