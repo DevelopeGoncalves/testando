@@ -1425,7 +1425,7 @@
                     '<div style="max-height:180px;overflow-y:auto;">' +
                     chaves.map(function(v) {
                         return '<div class="form-check"><input class="form-check-input exp-chk" type="checkbox" checked data-col="' + c.idx + '" value="' + esc(v) + '">' +
-                               '<label class="form-check-label small">' + esc(v) + ' <span class="text-muted">(' + c.valores[v] + ')</span></label></div>';
+                               '<label class="form-check-label small">' + esc(v) + ' <span class="text-muted exp-qtd">(' + c.valores[v] + ')</span></label></div>';
                     }).join('') + '</div></div></div>';
             });
             html += '</div>';
@@ -1437,7 +1437,7 @@
         document.body.insertAdjacentHTML('beforeend', html);
         el = document.getElementById('modalExportarFiltros');
 
-        function criarFiltro() {
+        function criarFiltro(exceto) {
             var periodos = camposData.map(function(cd) {
                 return { cd: cd,
                          de: el.querySelector('.exp-de[data-campo="' + cd.id + '"]').value,
@@ -1455,6 +1455,7 @@
                     if (!dt || (periodos[k].de && dt < periodos[k].de) || (periodos[k].ate && dt > periodos[k].ate)) return false;
                 }
                 for (var ci in permitidos) {
+                    if (ci === exceto) continue; // a contagem de uma coluna ignora a própria seleção
                     var t = _textoCelulaExport(d[parseInt(ci, 10)]);
                     if (t && !permitidos[ci][t]) return false;
                 }
@@ -1464,6 +1465,23 @@
         function atualizarResumo() {
             var f = criarFiltro(), n = 0;
             linhas.forEach(function(l) { if (f(l.d, l.no)) n++; });
+            // Os números ao lado de cada opção mostram quantos registros ainda existem com aquele
+            // valor, considerando as datas e as OUTRAS colunas já filtradas.
+            colsLista.forEach(function(c) {
+                var contagem = {};
+                var fc = criarFiltro(String(c.idx));
+                linhas.forEach(function(l) {
+                    if (!fc(l.d, l.no)) return;
+                    var t = _textoCelulaExport(l.d[c.idx]);
+                    if (t) contagem[t] = (contagem[t] || 0) + 1;
+                });
+                el.querySelectorAll('.exp-chk[data-col="' + c.idx + '"]').forEach(function(chk) {
+                    var q = contagem[chk.value] || 0;
+                    var sp = chk.parentNode.querySelector('.exp-qtd');
+                    sp.textContent = '(' + q + ')';
+                    chk.parentNode.style.opacity = q ? '' : '.45';
+                });
+            });
             document.getElementById('expResumo').textContent = n + ' de ' + linhas.length + ' registros serão exportados';
             document.getElementById('expAplicar').disabled = (n === 0);
         }
