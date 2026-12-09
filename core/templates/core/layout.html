@@ -1378,7 +1378,7 @@
             c.valores = valores;
             c.qtdDistintos = Object.keys(valores).length;
             c.ehData = (linhas.length - vazios) > 0 && datas / (linhas.length - vazios) >= 0.5;
-            c.ehLista = !c.ehData && c.qtdDistintos > 1 && c.qtdDistintos <= 30 &&
+            c.ehLista = !c.ehData && c.titulo !== 'Ligações' && c.qtdDistintos > 1 && c.qtdDistintos <= 30 &&
                         (c.qtdDistintos <= 8 || c.qtdDistintos <= linhas.length / 2);
         });
         // Campos de data do filtro: cada coluna de data da tela (ex.: Cadastrado em) e, nas telas com
@@ -1405,24 +1405,23 @@
             '<div class="modal-header"><h5 class="modal-title"><i class="fas fa-filter"></i> Exportar - escolha o que vai na planilha</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
             '<div class="modal-body">';
         if (camposData.length) {
-            html += '<div class="mb-4"><h6 class="fw-bold">Período</h6>';
+            html += '<h6 class="fw-bold text-secondary mb-2"><i class="far fa-calendar-alt"></i> Período</h6><div class="row g-3 mb-4">';
             camposData.forEach(function(cd) {
-                html += '<div class="row g-2 align-items-end mb-2"><div class="col-md-4"><label class="form-label small mb-1 fw-bold">' + esc(cd.titulo) + '</label>' +
-                    '<div class="small text-muted">de / até</div></div>' +
-                    '<div class="col-md-3"><label class="form-label small mb-1">Data inicial</label><input type="date" class="form-control exp-de" data-campo="' + cd.id + '"></div>' +
-                    '<div class="col-md-3"><label class="form-label small mb-1">Data final</label><input type="date" class="form-control exp-ate" data-campo="' + cd.id + '"></div>' +
-                    '<div class="col-md-2"><button type="button" class="btn btn-outline-secondary w-100 exp-limpar-data" data-campo="' + cd.id + '">Limpar</button></div></div>';
+                html += '<div class="col-lg-6"><div class="border rounded p-3 h-100"><div class="d-flex justify-content-between align-items-center mb-2">' +
+                    '<strong>' + esc(cd.titulo) + '</strong><a href="#" class="small exp-limpar-data" data-campo="' + cd.id + '">limpar</a></div>' +
+                    '<div class="row g-2"><div class="col-6"><label class="form-label small text-muted mb-1">De</label><input type="date" class="form-control exp-de" data-campo="' + cd.id + '"></div>' +
+                    '<div class="col-6"><label class="form-label small text-muted mb-1">Até</label><input type="date" class="form-control exp-ate" data-campo="' + cd.id + '"></div></div></div></div>';
             });
             html += '</div>';
         }
         if (colsLista.length) {
-            html += '<h6 class="fw-bold">Filtros</h6><div class="row g-3">';
+            html += '<h6 class="fw-bold text-secondary mb-2"><i class="fas fa-filter"></i> Filtros</h6><div class="row g-3">';
             colsLista.forEach(function(c) {
                 var chaves = Object.keys(c.valores).sort(function(a, b) { return a.localeCompare(b, 'pt-BR', { numeric: true }); });
-                html += '<div class="col-md-6 col-lg-4"><div class="border rounded p-2 h-100">' +
-                    '<div class="d-flex justify-content-between align-items-center mb-1"><strong class="small">' + esc(c.titulo) + '</strong>' +
-                    '<a href="#" class="small exp-todos" data-col="' + c.idx + '">marcar/desmarcar todos</a></div>' +
-                    '<div style="max-height:180px;overflow-y:auto;">' +
+                html += '<div class="col-md-6 col-lg-4"><div class="border rounded p-3 h-100">' +
+                    '<div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom"><strong>' + esc(c.titulo) + '</strong>' +
+                    '<a href="#" class="small exp-todos text-nowrap ms-2" data-col="' + c.idx + '">marcar/desmarcar todos</a></div>' +
+                    '<div style="max-height:200px;overflow-y:auto;">' +
                     chaves.map(function(v) {
                         return '<div class="form-check"><input class="form-check-input exp-chk" type="checkbox" checked data-col="' + c.idx + '" value="' + esc(v) + '">' +
                                '<label class="form-check-label small">' + esc(v) + ' <span class="text-muted exp-qtd">(' + c.valores[v] + ')</span></label></div>';
@@ -1497,7 +1496,8 @@
             });
         });
         el.querySelectorAll('.exp-limpar-data').forEach(function(btn) {
-            btn.addEventListener('click', function() {
+            btn.addEventListener('click', function(e) {
+                e.preventDefault();
                 el.querySelector('.exp-de[data-campo="' + btn.getAttribute('data-campo') + '"]').value = '';
                 el.querySelector('.exp-ate[data-campo="' + btn.getAttribute('data-campo') + '"]').value = '';
                 atualizarResumo();
