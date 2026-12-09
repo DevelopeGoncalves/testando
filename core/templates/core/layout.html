@@ -1401,36 +1401,40 @@
         var el = document.getElementById('modalExportarFiltros');
         if (el) { bootstrap.Modal.getOrCreateInstance(el).dispose(); el.remove(); }
         function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-        var html = '<div class="modal fade" id="modalExportarFiltros" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">' +
-            '<div class="modal-header"><h5 class="modal-title"><i class="fas fa-filter"></i> Exportar - escolha o que vai na planilha</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
-            '<div class="modal-body">';
+        // Layout: o pop-up ocupa a altura da tela; o período fica compacto no topo e os filtros
+        // dividem o espaço que sobra (2 por linha) - cada lista rola por dentro, então não é
+        // preciso rolar o pop-up inteiro para ver os quadros de baixo.
+        var html = '<div class="modal fade" id="modalExportarFiltros" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content" style="height:100%;">' +
+            '<div class="modal-header py-2"><h5 class="modal-title"><i class="fas fa-filter"></i> Exportar - escolha o que vai na planilha</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
+            '<div class="modal-body d-flex flex-column py-2" style="min-height:0;">';
         if (camposData.length) {
-            html += '<h6 class="fw-bold text-secondary mb-2"><i class="far fa-calendar-alt"></i> Período</h6><div class="row g-3 mb-4">';
+            html += '<div class="row g-2 mb-2 flex-shrink-0">';
             camposData.forEach(function(cd) {
-                html += '<div class="col-lg-6"><div class="border rounded p-3 h-100"><div class="d-flex justify-content-between align-items-center mb-2">' +
-                    '<strong>' + esc(cd.titulo) + '</strong><a href="#" class="small exp-limpar-data" data-campo="' + cd.id + '">limpar</a></div>' +
-                    '<div class="row g-2"><div class="col-6"><label class="form-label small text-muted mb-1">De</label><input type="date" class="form-control exp-de" data-campo="' + cd.id + '"></div>' +
-                    '<div class="col-6"><label class="form-label small text-muted mb-1">Até</label><input type="date" class="form-control exp-ate" data-campo="' + cd.id + '"></div></div></div></div>';
+                html += '<div class="col-lg-6"><div class="border rounded px-3 py-2"><div class="d-flex justify-content-between align-items-center mb-1">' +
+                    '<strong><i class="far fa-calendar-alt text-secondary"></i> ' + esc(cd.titulo) + '</strong><a href="#" class="small exp-limpar-data" data-campo="' + cd.id + '">limpar</a></div>' +
+                    '<div class="row g-2"><div class="col-6"><div class="input-group input-group-sm"><span class="input-group-text">De</span><input type="date" class="form-control exp-de" data-campo="' + cd.id + '"></div></div>' +
+                    '<div class="col-6"><div class="input-group input-group-sm"><span class="input-group-text">Até</span><input type="date" class="form-control exp-ate" data-campo="' + cd.id + '"></div></div></div></div></div>';
             });
             html += '</div>';
         }
         if (colsLista.length) {
-            html += '<h6 class="fw-bold text-secondary mb-2"><i class="fas fa-filter"></i> Filtros</h6><div class="row g-3">';
+            html += '<div class="flex-grow-1" style="min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(150px,1fr);gap:.5rem;">';
             colsLista.forEach(function(c) {
                 var chaves = Object.keys(c.valores).sort(function(a, b) { return a.localeCompare(b, 'pt-BR', { numeric: true }); });
-                html += '<div class="col-md-6"><div class="border rounded p-3 h-100">' +
-                    '<div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom"><strong>' + esc(c.titulo) + '</strong>' +
+                html += '<div class="border rounded px-3 py-2 d-flex flex-column" style="min-height:0;">' +
+                    '<div class="d-flex justify-content-between align-items-center mb-1"><strong>' + esc(c.titulo) + '</strong>' +
                     '<a href="#" class="small exp-todos text-nowrap ms-2" data-col="' + c.idx + '">marcar/desmarcar todos</a></div>' +
-                    '<div style="max-height:200px;overflow-y:auto;">' +
+                    '<input type="search" class="form-control form-control-sm mb-1 exp-busca" data-col="' + c.idx + '" placeholder="' + (chaves.some(function(v) { return /^\d+ - /.test(v); }) ? 'Pesquisar por matrícula ou nome...' : 'Pesquisar...') + '" autocomplete="off">' +
+                    '<div class="flex-grow-1" style="min-height:0;overflow-y:auto;">' +
                     chaves.map(function(v) {
                         return '<div class="form-check"><input class="form-check-input exp-chk" type="checkbox" checked data-col="' + c.idx + '" value="' + esc(v) + '">' +
                                '<label class="form-check-label small">' + esc(v) + ' <span class="text-muted exp-qtd">(' + c.valores[v] + ')</span></label></div>';
-                    }).join('') + '</div></div></div>';
+                    }).join('') + '</div></div>';
             });
             html += '</div>';
         }
         if (!camposData.length && !colsLista.length) html += '<p class="text-muted mb-0">Não há filtros disponíveis para esta tabela. Clique em Exportar para gerar a planilha completa.</p>';
-        html += '</div><div class="modal-footer justify-content-between"><span class="text-muted" id="expResumo"></span><div>' +
+        html += '</div><div class="modal-footer justify-content-between py-2"><span class="text-muted" id="expResumo"></span><div>' +
             '<button type="button" class="btn btn-secondary me-2" data-bs-dismiss="modal">Cancelar</button>' +
             '<button type="button" class="btn btn-success" id="expAplicar"><i class="fas fa-file-csv"></i> Aplicar e exportar</button></div></div></div></div></div>';
         document.body.insertAdjacentHTML('beforeend', html);
@@ -1489,10 +1493,22 @@
         el.querySelectorAll('.exp-todos').forEach(function(a) {
             a.addEventListener('click', function(e) {
                 e.preventDefault();
-                var chks = el.querySelectorAll('.exp-chk[data-col="' + a.getAttribute('data-col') + '"]');
+                // só as opções visíveis (respeita a pesquisa digitada no quadro)
+                var chks = Array.prototype.filter.call(el.querySelectorAll('.exp-chk[data-col="' + a.getAttribute('data-col') + '"]'),
+                    function(c) { return c.parentNode.style.display !== 'none'; });
                 var todos = Array.prototype.every.call(chks, function(c) { return c.checked; });
                 chks.forEach(function(c) { c.checked = !todos; });
                 atualizarResumo();
+            });
+        });
+        function semAcento(t) { return String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+        el.querySelectorAll('.exp-busca').forEach(function(inp) {
+            inp.addEventListener('input', function(e) {
+                e.stopPropagation(); // pesquisar não muda a seleção nem os números
+                var termo = semAcento(inp.value.trim());
+                el.querySelectorAll('.exp-chk[data-col="' + inp.getAttribute('data-col') + '"]').forEach(function(c) {
+                    c.parentNode.style.display = (!termo || semAcento(c.value).indexOf(termo) > -1) ? '' : 'none';
+                });
             });
         });
         el.querySelectorAll('.exp-limpar-data').forEach(function(btn) {
