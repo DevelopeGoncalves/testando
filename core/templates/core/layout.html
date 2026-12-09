@@ -1418,7 +1418,7 @@
             html += '<h6 class="fw-bold text-secondary mb-2"><i class="fas fa-filter"></i> Filtros</h6><div class="row g-3">';
             colsLista.forEach(function(c) {
                 var chaves = Object.keys(c.valores).sort(function(a, b) { return a.localeCompare(b, 'pt-BR', { numeric: true }); });
-                html += '<div class="col-md-6 col-lg-4"><div class="border rounded p-3 h-100">' +
+                html += '<div class="col-md-6"><div class="border rounded p-3 h-100">' +
                     '<div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom"><strong>' + esc(c.titulo) + '</strong>' +
                     '<a href="#" class="small exp-todos text-nowrap ms-2" data-col="' + c.idx + '">marcar/desmarcar todos</a></div>' +
                     '<div style="max-height:200px;overflow-y:auto;">' +
