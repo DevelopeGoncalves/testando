@@ -127,7 +127,7 @@
                                 <h6 class="cli-titulo"><i class="fas fa-id-card"></i> Identificação</h6>
                                 <div class="row g-2">
                                     <div class="col-md-3"><label class="form-label small mb-1" for="id_tipo_pessoa">Tipo de Pessoa <span class="text-danger">*</span></label>{{ form_cliente.tipo_pessoa }}</div>
-                                    <div class="col-md-3 cli-so-tipo"><label class="form-label small mb-1" for="id_cpf_cnpj" id="lbl-doc">CPF / CNPJ</label>{{ form_cliente.cpf_cnpj }}</div>
+                                    <div class="col-md-3 cli-so-tipo"><label class="form-label small mb-1" for="id_cpf_cnpj" id="lbl-doc">CPF / CNPJ</label>{{ form_cliente.cpf_cnpj }}<div id="cli-status-doc" class="small mt-1"></div></div>
                                     <div class="col-md-6 cli-so-tipo"><label class="form-label small mb-1" for="id_nome" id="lbl-nome">Nome <span class="text-danger">*</span></label>{{ form_cliente.nome }}</div>
                                 </div>
                                 <div id="cli-aviso-tipo" class="text-muted small mt-2"><i class="fas fa-info-circle"></i> Escolha o Tipo de Pessoa para ver os campos completos (CPF para Pessoa Física, CNPJ para Pessoa Jurídica).</div>
@@ -294,6 +294,48 @@
         $('#titulo-form-cliente').html('<i class="fas fa-user-edit text-primary"></i> Editar Cliente #' + id);
         toggleFormLocal('clientes', true);
     }
+
+    // Consulta automática do CNPJ: ao digitar os 14 dígitos de um CNPJ (cliente novo), o sistema
+    // avisa se ele já está cadastrado; se não estiver, busca a empresa na Receita (BrasilAPI) e
+    // preenche os campos que ainda estão vazios. (Não existe consulta gratuita de CPF.)
+    (function () {
+        var campo = document.getElementById('id_cpf_cnpj');
+        var status = document.getElementById('cli-status-doc');
+        var ultimo = '';
+        var CAMPOS_PREENCHER = ['nome', 'nome_fantasia', 'data_abertura', 'porte', 'atividade', 'cep', 'logradouro', 'numero',
+                                'complemento', 'bairro', 'cidade', 'uf', 'telefone', 'email', 'responsavel_nome', 'responsavel_cargo'];
+        function msg(texto, classe) { status.className = 'small mt-1 ' + (classe || 'text-muted'); status.textContent = texto || ''; }
+
+        function consultar() {
+            if ($('#cliente_id_hidden').val()) return;                 // editando: não consulta
+            if ($('#id_tipo_pessoa').val() === '' || ehTipoPessoaJuridica() !== true) { msg(''); return; }
+            var cnpj = campo.value.replace(/\D/g, '');
+            if (cnpj.length !== 14 || cnpj === ultimo) return;
+            ultimo = cnpj;
+            msg('Consultando a Receita Federal...');
+            fetch('{% url "consultar_cnpj_cliente" %}?cnpj=' + cnpj)
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    if (cnpj !== campo.value.replace(/\D/g, '')) return;
+                    if (!d.ok) { msg(d.erro || 'Não foi possível consultar.', 'text-danger'); return; }
+                    if (d.existe) { msg('Este CNPJ já está cadastrado: ' + d.nome + '.', 'text-danger fw-bold'); return; }
+                    var c = d.campos || {}, qtd = 0;
+                    CAMPOS_PREENCHER.forEach(function (n) {
+                        var el = document.getElementById('id_' + n);
+                        if (!el || !c[n] || el.value) return;            // nunca sobrescreve o que a pessoa já digitou
+                        el.value = c[n];
+                        if (el.value === c[n]) qtd++;
+                    });
+                    var ok = d.situacao && d.situacao.toUpperCase() !== 'ATIVA';
+                    msg('Dados da Receita preenchidos (' + qtd + ' campos). Confira antes de salvar.' + (ok ? ' Situação cadastral: ' + d.situacao + '.' : ''), ok ? 'text-warning fw-bold' : 'text-success');
+                })
+                .catch(function () { msg('Não foi possível consultar a Receita agora. Preencha manualmente.', 'text-danger'); });
+        }
+        campo.addEventListener('input', function () { if (campo.value.replace(/\D/g, '').length < 14) { ultimo = ''; msg(''); } else consultar(); });
+        campo.addEventListener('blur', consultar);
+        $('#id_tipo_pessoa').on('change', function () { ultimo = ''; msg(''); });
+        $('#modalCliente').on('show.bs.modal', function () { ultimo = ''; msg(''); });
+    })();
 
     // CEP com máscara 00000-000
     $('#id_cep').on('input', function () {

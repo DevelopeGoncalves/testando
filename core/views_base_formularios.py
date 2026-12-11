@@ -1,4 +1,5 @@
 from django.contrib import messages
+from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render, redirect, get_object_or_404
 
@@ -462,3 +463,29 @@ def tipo_pessoa_lista(request):
 
     tipos = TipoPessoa.objects.all().order_by('tipo_pessoa')
     return render(request, 'core/base/formularios/tipo_pessoa_lista.html', {'tipos': tipos})
+
+
+@login_required
+def consultar_cnpj_cliente(request):
+    """Cadastro de Clientes: ao digitar um CNPJ, avisa se ele já existe no sistema; se não existir,
+    busca os dados da empresa na BrasilAPI (Receita Federal) para preencher o cadastro."""
+    from .consulta_cnpj import ConsultaCnpjErro, consultar_cnpj
+    from .validadores import verificar_documento_por_tipo
+    from .clientes_sync import buscar_cliente
+
+    user = request.user
+    if not (user.is_superuser or (hasattr(user, 'perfil') and user.perfil.base_form_clientes > 1)):
+        return JsonResponse({'ok': False, 'erro': 'Acesso negado.'}, status=403)
+
+    valido, documento, mensagem = verificar_documento_por_tipo(request.GET.get('cnpj', ''), 'CNPJ')
+    if not valido:
+        return JsonResponse({'ok': False, 'erro': mensagem or 'CNPJ inválido.'})
+
+    existente = buscar_cliente(documento)
+    if existente:
+        return JsonResponse({'ok': True, 'existe': True, 'nome': existente.nome or ''})
+    try:
+        campos, situacao = consultar_cnpj(documento)
+    except ConsultaCnpjErro as e:
+        return JsonResponse({'ok': False, 'erro': str(e)})
+    return JsonResponse({'ok': True, 'existe': False, 'campos': campos, 'situacao': situacao})

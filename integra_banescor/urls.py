@@ -68,6 +68,7 @@ urlpatterns = [
     path('logout/', views.sair_do_sistema, name='logout'),
     
     path('clientes/', views_base_formularios.lista_clientes, name='lista_clientes'),
+    path('clientes/consultar-cnpj/', views_base_formularios.consultar_cnpj_cliente, name='consultar_cnpj_cliente'),
     
     # 7.1 TELA LOGIN 
     path('login/', views.login_view, name='login'),
