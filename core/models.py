@@ -114,6 +114,43 @@ class Cliente(models.Model):
     email = models.EmailField("Email", max_length=80, blank=True)
     observacoes = models.CharField("Observações", max_length=80, blank=True, null=True)
 
+    # --- Dados completos do cliente (todos opcionais: os cadastros que já existem continuam iguais) ---
+    SEXO_CHOICES = [('M', 'Masculino'), ('F', 'Feminino'), ('O', 'Outro / Não informar')]
+    ESTADO_CIVIL_CHOICES = [('SOLTEIRO', 'Solteiro(a)'), ('CASADO', 'Casado(a)'), ('UNIAO', 'União estável'),
+                            ('DIVORCIADO', 'Divorciado(a)'), ('VIUVO', 'Viúvo(a)'), ('SEPARADO', 'Separado(a)')]
+    PORTE_CHOICES = [('MEI', 'MEI'), ('ME', 'Microempresa (ME)'), ('EPP', 'Empresa de pequeno porte (EPP)'),
+                     ('MEDIO', 'Médio porte'), ('GRANDE', 'Grande porte')]
+    UF_CHOICES = [(u, u) for u in ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA',
+                                   'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO']]
+
+    # Pessoa Física
+    data_nascimento = models.DateField("Data de nascimento", blank=True, null=True)
+    sexo = models.CharField("Sexo", max_length=1, choices=SEXO_CHOICES, blank=True, default='')
+    estado_civil = models.CharField("Estado civil", max_length=12, choices=ESTADO_CIVIL_CHOICES, blank=True, default='')
+    nome_mae = models.CharField("Nome da mãe", max_length=60, blank=True, default='')
+    rg = models.CharField("RG", max_length=20, blank=True, default='')
+    orgao_emissor = models.CharField("Órgão emissor / UF", max_length=20, blank=True, default='')
+    profissao = models.CharField("Profissão", max_length=60, blank=True, default='')
+    # Pessoa Jurídica (a Razão social é o campo "nome")
+    nome_fantasia = models.CharField("Nome fantasia", max_length=60, blank=True, default='')
+    data_abertura = models.DateField("Data de abertura", blank=True, null=True)
+    inscricao_estadual = models.CharField("Inscrição estadual", max_length=20, blank=True, default='')
+    inscricao_municipal = models.CharField("Inscrição municipal", max_length=20, blank=True, default='')
+    atividade = models.CharField("Ramo de atividade", max_length=80, blank=True, default='')
+    porte = models.CharField("Porte", max_length=8, choices=PORTE_CHOICES, blank=True, default='')
+    site = models.CharField("Site", max_length=100, blank=True, default='')
+    responsavel_nome = models.CharField("Responsável legal", max_length=60, blank=True, default='')
+    responsavel_cpf = models.CharField("CPF do responsável", max_length=14, blank=True, default='')
+    responsavel_cargo = models.CharField("Cargo do responsável", max_length=40, blank=True, default='')
+    # Endereço (Física e Jurídica)
+    cep = models.CharField("CEP", max_length=9, blank=True, default='')
+    logradouro = models.CharField("Logradouro", max_length=100, blank=True, default='')
+    numero = models.CharField("Número", max_length=10, blank=True, default='')
+    complemento = models.CharField("Complemento", max_length=60, blank=True, default='')
+    bairro = models.CharField("Bairro", max_length=60, blank=True, default='')
+    cidade = models.CharField("Cidade", max_length=60, blank=True, default='')
+    uf = models.CharField("UF", max_length=2, choices=UF_CHOICES, blank=True, default='')
+
     def __str__(self): 
         return self.nome
 

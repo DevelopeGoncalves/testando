@@ -410,7 +410,16 @@ def lista_clientes(request):
     else:
         form = ClienteForm()
     items = Cliente.objects.all().order_by('nome')
-    return render(request, 'core/base/formularios/clientes.html', {'clientes': items, 'form_cliente': form})
+    # Todos os campos de cada cliente (para preencher o pop-up de edição sem precisar de um data-* por campo)
+    campos = list(ClienteForm.base_fields.keys())
+    dados_clientes = {}
+    for c in items:
+        d = {}
+        for campo in campos:
+            valor = getattr(c, 'tipo_pessoa_id' if campo == 'tipo_pessoa' else campo, '')
+            d[campo] = valor.isoformat() if hasattr(valor, 'isoformat') else ('' if valor is None else str(valor))
+        dados_clientes[c.id] = d
+    return render(request, 'core/base/formularios/clientes.html', {'clientes': items, 'form_cliente': form, 'dados_clientes': dados_clientes})
 
 
 @login_required

@@ -1,6 +1,6 @@
 from django import forms
 from .models import Unidade, Produto, MetaMensal, Agrupamento, Ramo, Colaborador, Contratado, Seguradora, TipoDocumento, Cliente, Apolice, Indicacao, IndicacaoRenovacao, IndicacaoEndosso, EstadoAnbima, FundoAnbima, StatusEmissao, RetornoClienteEmissao
-from .validadores import documento_valido_por_tipo_pessoa, tipos_pessoa_selecionaveis  # validador cpf alex
+from .validadores import documento_valido_por_tipo_pessoa, tipo_cpf_ou_cnpj, tipos_pessoa_selecionaveis  # validador cpf alex
 
 
 class BootstrapMixin:
@@ -332,6 +332,11 @@ class ClienteForm(BootstrapMixin, forms.ModelForm):
     cpf_cnpj = forms.CharField(label='CPF / CNPJ', max_length=18, required=False,
                                widget=forms.TextInput(attrs={'placeholder': 'Apenas números...'}))
 
+    # Campos que só valem para Pessoa Física / só para Pessoa Jurídica (o outro grupo é limpo ao salvar)
+    CAMPOS_FISICA = ['nome_social', 'data_nascimento', 'sexo', 'estado_civil', 'nome_mae', 'rg', 'orgao_emissor', 'profissao']
+    CAMPOS_JURIDICA = ['nome_fantasia', 'data_abertura', 'inscricao_estadual', 'inscricao_municipal', 'atividade',
+                       'porte', 'site', 'responsavel_nome', 'responsavel_cpf', 'responsavel_cargo']
+
     class Meta:
         model = Cliente
         fields = [
@@ -339,6 +344,10 @@ class ClienteForm(BootstrapMixin, forms.ModelForm):
             'cpf_cnpj', 
             'nome', 
             'nome_social', 
+            'data_nascimento', 'sexo', 'estado_civil', 'nome_mae', 'rg', 'orgao_emissor', 'profissao',
+            'nome_fantasia', 'data_abertura', 'inscricao_estadual', 'inscricao_municipal', 'atividade',
+            'porte', 'site', 'responsavel_nome', 'responsavel_cpf', 'responsavel_cargo',
+            'cep', 'logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf',
             'celular', 
             'telefone', 
             'email', 
@@ -346,7 +355,19 @@ class ClienteForm(BootstrapMixin, forms.ModelForm):
         ]
         widgets = {
             'observacoes': forms.TextInput(attrs={'placeholder': 'Máximo de 80 caracteres...'}),
+            'data_nascimento': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+            'data_abertura': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+            'cep': forms.TextInput(attrs={'placeholder': '00000-000'}),
         }
+
+    def clean(self):
+        dados = super().clean()
+        # Cada tipo de pessoa guarda só os seus campos (evita sobrar dado de Física num cadastro Jurídico).
+        outros = self.CAMPOS_FISICA if tipo_cpf_ou_cnpj(dados.get('tipo_pessoa')) == 'CNPJ' else self.CAMPOS_JURIDICA
+        if dados.get('tipo_pessoa') is not None:
+            for nome in outros:
+                dados[nome] = None if isinstance(self.fields[nome], forms.DateField) else ''
+        return dados
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

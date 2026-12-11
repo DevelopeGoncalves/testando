@@ -18,6 +18,10 @@
     {# existente (mesmo padrao de campo travado usado nas fichas de Vendas) - o #}
     {# valor continua sendo enviado no salvamento, so nao da pra clicar/trocar. #}
     #id_tipo_pessoa.campo-travado { background-color: #f3f4f6; pointer-events: none; }
+    #modalCliente .cli-bloco { border: 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: .75rem; }
+    #modalCliente .cli-bloco .card-body { padding: .75rem 1rem; }
+    #modalCliente .cli-titulo { color: #0d6efd; font-weight: 700; margin-bottom: .5rem; }
+    #modalCliente .form-control, #modalCliente .form-select { padding-top: .3rem; padding-bottom: .3rem; }
 </style>
 <div id="tela-clientes">
     <div id="lista-clientes">
@@ -96,30 +100,67 @@
         </div>
     </div>
     
-    <div id="form-clientes" style="display:none;">
-        <div class="card shadow-sm mt-3" style="max-width:900px; margin:0 auto; border-top: 4px solid #0d6efd;">
-            <div class="card-header bg-white"><h5 id="titulo-form-cliente">Cadastro de Cliente</h5></div>
-            <div class="card-body">
-
-                {% if form_cliente.errors %}
-                <div class="alert alert-danger shadow-sm">
-                    <strong><i class="fas fa-exclamation-triangle"></i> Ops, não foi possível salvar!</strong><br>
-                    {# validador cpf alex: mostra o erro de verdade (CPF/CNPJ duplicado, #}
-                    {# inválido, etc.) em vez de uma frase fixa que só valia pra duplicado. #}
-                    {% for campo, erros in form_cliente.errors.items %}{% for erro in erros %}{{ erro }}{% if not forloop.last %}<br>{% endif %}{% endfor %}{% endfor %}
-                </div>
-                {% endif %}
-                <form method="post">
-                    {% csrf_token %} 
+    {# Cadastro/edição em pop-up de tela cheia: os blocos de Pessoa Física e Pessoa Jurídica aparecem conforme o Tipo de Pessoa escolhido. #}
+    <div class="modal fade" id="modalCliente" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-dialog modal-fullscreen">
+            <div class="modal-content" style="background:#f4f6fb;">
+                <form method="post" id="form-cliente" class="d-flex flex-column h-100" style="min-height:0;">
+                    {% csrf_token %}
                     <input type="hidden" name="item_id" id="cliente_id_hidden" value="{{ request.POST.item_id|default:'' }}">
-                    
-                    <div class="row">
-                        {{ form_cliente.as_p }}
+                    <div class="modal-header bg-white" style="border-top:4px solid #0d6efd;">
+                        <h5 class="modal-title" id="titulo-form-cliente"><i class="fas fa-user-edit text-primary"></i> Novo Cliente</h5>
+                        <div class="ms-auto">
+                            <button type="button" class="btn btn-light border me-1" onclick="toggleFormLocal('clientes', false)">Cancelar</button>
+                            <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Salvar</button>
+                        </div>
                     </div>
+                    <div class="modal-body">
+                        <div style="max-width:1200px; margin:0 auto;">
+                            {% if form_cliente.errors %}
+                            <div class="alert alert-danger shadow-sm py-2">
+                                <strong><i class="fas fa-exclamation-triangle"></i> Ops, não foi possível salvar!</strong><br>
+                                {% for campo, erros in form_cliente.errors.items %}{% for erro in erros %}{{ erro }}{% if not forloop.last %}<br>{% endif %}{% endfor %}{% endfor %}
+                            </div>
+                            {% endif %}
 
-                    <div class="mt-4 text-end">
-                        <button type="button" class="btn btn-light border" onclick="toggleFormLocal('clientes', false)">Cancelar</button>
-                        <button type="submit" class="btn btn-primary">Salvar</button>
+                            <div class="card cli-bloco"><div class="card-body">
+                                <h6 class="cli-titulo"><i class="fas fa-id-card"></i> Identificação</h6>
+                                <div class="row g-2">
+                                    <div class="col-md-3"><label class="form-label small mb-1" for="id_tipo_pessoa">Tipo de Pessoa <span class="text-danger">*</span></label>{{ form_cliente.tipo_pessoa }}</div>
+                                    <div class="col-md-3 cli-so-tipo"><label class="form-label small mb-1" for="id_cpf_cnpj" id="lbl-doc">CPF / CNPJ</label>{{ form_cliente.cpf_cnpj }}</div>
+                                    <div class="col-md-6 cli-so-tipo"><label class="form-label small mb-1" for="id_nome" id="lbl-nome">Nome <span class="text-danger">*</span></label>{{ form_cliente.nome }}</div>
+                                </div>
+                                <div id="cli-aviso-tipo" class="text-muted small mt-2"><i class="fas fa-info-circle"></i> Escolha o Tipo de Pessoa para ver os campos completos (CPF para Pessoa Física, CNPJ para Pessoa Jurídica).</div>
+                            </div></div>
+
+                            <div class="card cli-bloco cli-fisica"><div class="card-body">
+                                <h6 class="cli-titulo"><i class="fas fa-user"></i> Dados da Pessoa Física</h6>
+                                <div class="row g-2">
+                                    <div class="col-md-4"><label class="form-label small mb-1" for="id_nome_social">{{ form_cliente.nome_social.label }}</label>{{ form_cliente.nome_social }}</div><div class="col-md-2"><label class="form-label small mb-1" for="id_data_nascimento">{{ form_cliente.data_nascimento.label }}</label>{{ form_cliente.data_nascimento }}</div><div class="col-md-3"><label class="form-label small mb-1" for="id_sexo">{{ form_cliente.sexo.label }}</label>{{ form_cliente.sexo }}</div><div class="col-md-3"><label class="form-label small mb-1" for="id_estado_civil">{{ form_cliente.estado_civil.label }}</label>{{ form_cliente.estado_civil }}</div><div class="col-md-2"><label class="form-label small mb-1" for="id_rg">{{ form_cliente.rg.label }}</label>{{ form_cliente.rg }}</div><div class="col-md-2"><label class="form-label small mb-1" for="id_orgao_emissor">{{ form_cliente.orgao_emissor.label }}</label>{{ form_cliente.orgao_emissor }}</div><div class="col-md-4"><label class="form-label small mb-1" for="id_nome_mae">{{ form_cliente.nome_mae.label }}</label>{{ form_cliente.nome_mae }}</div><div class="col-md-4"><label class="form-label small mb-1" for="id_profissao">{{ form_cliente.profissao.label }}</label>{{ form_cliente.profissao }}</div>
+                                </div>
+                            </div></div>
+
+                            <div class="card cli-bloco cli-juridica"><div class="card-body">
+                                <h6 class="cli-titulo"><i class="fas fa-building"></i> Dados da Pessoa Jurídica</h6>
+                                <div class="row g-2">
+                                    <div class="col-md-4"><label class="form-label small mb-1" for="id_nome_fantasia">{{ form_cliente.nome_fantasia.label }}</label>{{ form_cliente.nome_fantasia }}</div><div class="col-md-2"><label class="form-label small mb-1" for="id_data_abertura">{{ form_cliente.data_abertura.label }}</label>{{ form_cliente.data_abertura }}</div><div class="col-md-3"><label class="form-label small mb-1" for="id_porte">{{ form_cliente.porte.label }}</label>{{ form_cliente.porte }}</div><div class="col-md-3"><label class="form-label small mb-1" for="id_atividade">{{ form_cliente.atividade.label }}</label>{{ form_cliente.atividade }}</div><div class="col-md-3"><label class="form-label small mb-1" for="id_inscricao_estadual">{{ form_cliente.inscricao_estadual.label }}</label>{{ form_cliente.inscricao_estadual }}</div><div class="col-md-3"><label class="form-label small mb-1" for="id_inscricao_municipal">{{ form_cliente.inscricao_municipal.label }}</label>{{ form_cliente.inscricao_municipal }}</div><div class="col-md-6"><label class="form-label small mb-1" for="id_site">{{ form_cliente.site.label }}</label>{{ form_cliente.site }}</div><div class="col-md-5"><label class="form-label small mb-1" for="id_responsavel_nome">{{ form_cliente.responsavel_nome.label }}</label>{{ form_cliente.responsavel_nome }}</div><div class="col-md-3"><label class="form-label small mb-1" for="id_responsavel_cpf">{{ form_cliente.responsavel_cpf.label }}</label>{{ form_cliente.responsavel_cpf }}</div><div class="col-md-4"><label class="form-label small mb-1" for="id_responsavel_cargo">{{ form_cliente.responsavel_cargo.label }}</label>{{ form_cliente.responsavel_cargo }}</div>
+                                </div>
+                            </div></div>
+
+                            <div class="card cli-bloco cli-so-tipo"><div class="card-body">
+                                <h6 class="cli-titulo"><i class="fas fa-map-marker-alt"></i> Endereço</h6>
+                                <div class="row g-2">
+                                    <div class="col-md-2"><label class="form-label small mb-1" for="id_cep">{{ form_cliente.cep.label }}</label>{{ form_cliente.cep }}</div><div class="col-md-5"><label class="form-label small mb-1" for="id_logradouro">{{ form_cliente.logradouro.label }}</label>{{ form_cliente.logradouro }}</div><div class="col-md-1"><label class="form-label small mb-1" for="id_numero">{{ form_cliente.numero.label }}</label>{{ form_cliente.numero }}</div><div class="col-md-2"><label class="form-label small mb-1" for="id_complemento">{{ form_cliente.complemento.label }}</label>{{ form_cliente.complemento }}</div><div class="col-md-2"><label class="form-label small mb-1" for="id_bairro">{{ form_cliente.bairro.label }}</label>{{ form_cliente.bairro }}</div><div class="col-md-4"><label class="form-label small mb-1" for="id_cidade">{{ form_cliente.cidade.label }}</label>{{ form_cliente.cidade }}</div><div class="col-md-2"><label class="form-label small mb-1" for="id_uf">{{ form_cliente.uf.label }}</label>{{ form_cliente.uf }}</div>
+                                </div>
+                            </div></div>
+
+                            <div class="card cli-bloco cli-so-tipo"><div class="card-body">
+                                <h6 class="cli-titulo"><i class="fas fa-phone"></i> Contato e observações</h6>
+                                <div class="row g-2">
+                                    <div class="col-md-2"><label class="form-label small mb-1" for="id_celular">{{ form_cliente.celular.label }}</label>{{ form_cliente.celular }}</div><div class="col-md-2"><label class="form-label small mb-1" for="id_telefone">{{ form_cliente.telefone.label }}</label>{{ form_cliente.telefone }}</div><div class="col-md-4"><label class="form-label small mb-1" for="id_email">{{ form_cliente.email.label }}</label>{{ form_cliente.email }}</div><div class="col-md-4"><label class="form-label small mb-1" for="id_observacoes">{{ form_cliente.observacoes.label }}</label>{{ form_cliente.observacoes }}</div>
+                                </div>
+                            </div></div>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -129,6 +170,7 @@
 {% endblock %}
 
 {% block scripts %}
+{{ dados_clientes|json_script:"dados-clientes" }}
 <script>
     $(document).ready(function() { 
         iniciarTabelaExcel('tabela-clientes'); 
@@ -199,46 +241,64 @@
         window.limparValidacaoDocCliente = limpar;
     })();
 
+    var DADOS_CLIENTES = JSON.parse(document.getElementById('dados-clientes').textContent || '{}');
+
+    // Mostra só os blocos que valem para o Tipo de Pessoa escolhido (CPF = Física, CNPJ = Jurídica).
+    function atualizarSecoesCliente() {
+        var escolhido = $('#id_tipo_pessoa').val() !== '';
+        var ju = escolhido && ehTipoPessoaJuridica() === true;
+        $('.cli-so-tipo').toggle(escolhido);
+        $('.cli-fisica').toggle(escolhido && !ju);
+        $('.cli-juridica').toggle(ju);
+        $('#cli-aviso-tipo').toggle(!escolhido);
+        $('#lbl-doc').text(ju ? 'CNPJ' : 'CPF');
+        $('#lbl-nome').html((ju ? 'Razão social' : 'Nome completo') + ' <span class="text-danger">*</span>');
+    }
+    $('#id_tipo_pessoa').on('change', atualizarSecoesCliente);
+
+    var modalClienteObj = null;
     function toggleFormLocal(tipo, mostrar) {
         if (window.limparValidacaoDocCliente) limparValidacaoDocCliente();
-        if(mostrar) {
-            $('#lista-' + tipo).hide(); 
-            $('#form-' + tipo).show(); 
-            if(!$('#cliente_id_hidden').val() && {{ form_cliente.errors|yesno:"false,true" }}) {
-                $('form')[1].reset();
-                $('#titulo-form-cliente').text("Novo Cliente");
-                // validador cpf alex: cliente novo pode escolher Física ou Jurídica à vontade.
+        var elModal = document.getElementById('modalCliente');
+        modalClienteObj = modalClienteObj || new bootstrap.Modal(elModal);
+        if (mostrar) {
+            if (!$('#cliente_id_hidden').val() && {{ form_cliente.errors|yesno:"false,true" }}) {
+                document.getElementById('form-cliente').reset();
+                $('#titulo-form-cliente').html('<i class="fas fa-user-plus text-primary"></i> Novo Cliente');
+                // cliente novo pode escolher Física ou Jurídica à vontade.
                 $('#id_tipo_pessoa').removeClass('campo-travado').removeAttr('title');
             }
-        } else { 
-            $('#form-' + tipo).hide(); 
-            $('#lista-' + tipo).show(); 
-            $('#cliente_id_hidden').val(''); 
-            $('.alert-danger').hide();
+            atualizarSecoesCliente();
+            modalClienteObj.show();
+        } else {
+            modalClienteObj.hide();
+            $('#cliente_id_hidden').val('');
+            $('#modalCliente .alert-danger').hide();
         }
     }
 
     function editarCliente(row) {
         var id = row.getAttribute('data-id');
+        var dados = DADOS_CLIENTES[id] || {};
         $('#cliente_id_hidden').val(id);
-        
-        // validador cpf alex: cliente já cadastrado não pode trocar Pessoa Física <->
-        // Pessoa Jurídica (isso mudaria o tipo de documento dele) - pra isso é
-        // necessário cadastrar um cliente novo. O valor continua sendo enviado no
-        // salvamento, só fica travado pra não dar pra clicar/trocar.
-        $('#id_tipo_pessoa').val(row.getAttribute('data-tipo'))
-            .addClass('campo-travado')
-            .attr('title', 'Não é possível trocar o Tipo de Pessoa de um cliente já cadastrado. Cadastre um novo cliente para isso.');
-        $('#id_cpf_cnpj').val(row.getAttribute('data-doc'));
-        $('#id_nome').val(row.getAttribute('data-nome'));
-        $('#id_nome_social').val(row.getAttribute('data-nomesocial'));
-        $('#id_celular').val(row.getAttribute('data-cel'));
-        $('#id_telefone').val(row.getAttribute('data-tel'));
-        $('#id_email').val(row.getAttribute('data-email'));
-        $('#id_observacoes').val(row.getAttribute('data-obs'));
+        Object.keys(dados).forEach(function (campo) { $('#id_' + campo).val(dados[campo]); });
 
-        $('#titulo-form-cliente').text("Editar Cliente #" + id);
+        // validador cpf alex: cliente já cadastrado não pode trocar Pessoa Física <-> Pessoa
+        // Jurídica (isso mudaria o tipo de documento dele) - pra isso é necessário cadastrar um
+        // cliente novo. O valor continua sendo enviado no salvamento, só fica travado.
+        $('#id_tipo_pessoa').addClass('campo-travado')
+            .attr('title', 'Não é possível trocar o Tipo de Pessoa de um cliente já cadastrado. Cadastre um novo cliente para isso.');
+        atualizarSecoesCliente();
+        if (window.aplicarMascaraCpfCnpj) aplicarMascaraCpfCnpj(document.getElementById('id_cpf_cnpj'));
+
+        $('#titulo-form-cliente').html('<i class="fas fa-user-edit text-primary"></i> Editar Cliente #' + id);
         toggleFormLocal('clientes', true);
     }
+
+    // CEP com máscara 00000-000
+    $('#id_cep').on('input', function () {
+        var v = this.value.replace(/\D/g, '').slice(0, 8);
+        this.value = v.length > 5 ? v.slice(0, 5) + '-' + v.slice(5) : v;
+    });
 </script>
 {% endblock %}
