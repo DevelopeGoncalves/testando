@@ -9,7 +9,7 @@ from decimal import Decimal, InvalidOperation
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
@@ -52,9 +52,9 @@ def lista_consulta_cnpj(request):
             consulta_cnpj_fila.garantir_worker()
             messages.success(request, f'{qtd} CNPJ(s) com erro voltaram para a fila de consulta.')
         elif acao == 'reconsultar_incompletos' and nivel >= 2:
-            qtd = ConsultaCnpj.objects.filter(status=ConsultaCnpj.OK, logradouro='').update(status=ConsultaCnpj.PENDENTE, tentativas=0)
+            qtd = ConsultaCnpj.objects.filter(status=ConsultaCnpj.OK).filter(Q(logradouro='') | Q(numero='')).update(status=ConsultaCnpj.PENDENTE, tentativas=0)
             consulta_cnpj_fila.garantir_worker()
-            messages.success(request, f'{qtd} CNPJ(s) sem logradouro voltaram para a fila para nova consulta.')
+            messages.success(request, f'{qtd} CNPJ(s) com endereço incompleto voltaram para a fila para nova consulta.')
         elif acao == 'excluir' and nivel >= 3:
             ids = request.POST.getlist('ids_excluir')
             if ids:

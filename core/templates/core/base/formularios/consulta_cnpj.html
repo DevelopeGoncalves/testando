@@ -22,7 +22,7 @@
             <button class="btn btn-outline-secondary me-1" title="Coloca de novo na fila os CNPJs que deram erro na consulta"><i class="fas fa-redo"></i> Reprocessar erros</button>
         </form>
         <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="acao" value="reconsultar_incompletos">
-            <button class="btn btn-outline-secondary me-1" title="Consulta de novo os CNPJs que ficaram sem logradouro (completa a rua pelo CEP)"><i class="fas fa-sync"></i> Reconsultar sem logradouro</button>
+            <button class="btn btn-outline-secondary me-1" title="Consulta de novo os CNPJs que ficaram sem logradouro ou sem número (tenta completar o endereço por outras fontes)"><i class="fas fa-sync"></i> Reconsultar endereço incompleto</button>
         </form>
         {% endif %}
         {% if nivel > 2 %}
