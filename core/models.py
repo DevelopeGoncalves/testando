@@ -985,10 +985,12 @@ class PerfilUsuario(models.Model):
     base_form_fundos_anbima = models.IntegerField('Base_Form_FundosAnbima', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
     base_form_status_emissao = models.IntegerField('Base_Form_StatusEmissao', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
     base_form_retorno_emissao = models.IntegerField('Base_Form_RetornoEmissao', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
+    base_form_consulta_cnpj = models.IntegerField('Base_Form_ConsultaCnpj', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
 
     base_proc_unidade = models.IntegerField('Base_Proc_Unidade', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
     base_proc_colaboradores = models.IntegerField('Base_Proc_Colaboradores', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
     base_proc_ramos = models.IntegerField('Base_Proc_Ramos', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
+    base_proc_consulta_cnpj = models.IntegerField('Base_Proc_ConsultaCnpj', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
 
     base_rel = models.IntegerField('Base_Rel', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
 
@@ -1329,3 +1331,65 @@ class LinkFavorito(models.Model):
 
     def __str__(self):
         return self.nome or f'Link {self.pk}'
+
+
+
+# --- CONSULTA CNPJ: base com os dados reais do CNPJ (endereço etc.) vindos da BrasilAPI/Receita.
+# Preenchida pelo processamento Base > Processamentos > Consulta CNPJ (que importa uma planilha e
+# consulta cada CNPJ aos poucos, respeitando o limite da API gratuita). Nada é inventado: o que a
+# API não devolve fica vazio. ---
+class LoteConsultaCnpj(models.Model):
+    arquivo = models.CharField("Arquivo", max_length=200)
+    coluna = models.CharField("Coluna do CNPJ", max_length=200, blank=True, default='')
+    usuario = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='lotes_consulta_cnpj')
+    criado_em = models.DateTimeField(auto_now_add=True)
+    total_linhas = models.PositiveIntegerField("Linhas lidas", default=0)
+    invalidos = models.PositiveIntegerField("CNPJs inválidos/vazios", default=0)
+    repetidos = models.PositiveIntegerField("Repetidos na planilha", default=0)
+    ja_existentes = models.PositiveIntegerField("Já estavam na base", default=0)
+    enfileirados = models.PositiveIntegerField("Enviados para consulta", default=0)
+
+    class Meta:
+        ordering = ['-id']
+        verbose_name = "Lote de consulta CNPJ"
+        verbose_name_plural = "Lotes de consulta CNPJ"
+
+    def __str__(self):
+        return f'{self.arquivo} ({self.criado_em:%d/%m/%Y %H:%M})'
+
+
+class ConsultaCnpj(models.Model):
+    PENDENTE, PROCESSANDO, OK, NAO_ENCONTRADO, ERRO = 'PENDENTE', 'PROCESSANDO', 'OK', 'NAO_ENCONTRADO', 'ERRO'
+    STATUS_CHOICES = [(PENDENTE, 'Na fila'), (PROCESSANDO, 'Consultando'), (OK, 'Consultado'),
+                      (NAO_ENCONTRADO, 'Não encontrado'), (ERRO, 'Erro na consulta')]
+
+    cnpj = models.CharField("CNPJ", max_length=14, unique=True)
+    razao_social = models.CharField("Razão social", max_length=200, blank=True, default='')
+    nome_fantasia = models.CharField("Nome fantasia", max_length=200, blank=True, default='')
+    situacao = models.CharField("Situação cadastral", max_length=40, blank=True, default='')
+    logradouro = models.CharField("Logradouro", max_length=150, blank=True, default='')
+    numero = models.CharField("Número", max_length=20, blank=True, default='')
+    complemento = models.CharField("Complemento", max_length=150, blank=True, default='')
+    bairro = models.CharField("Bairro", max_length=100, blank=True, default='')
+    cep = models.CharField("CEP", max_length=9, blank=True, default='')
+    cidade = models.CharField("Cidade", max_length=100, blank=True, default='')
+    uf = models.CharField("UF", max_length=2, blank=True, default='')
+    status = models.CharField("Status", max_length=15, choices=STATUS_CHOICES, default=PENDENTE, db_index=True)
+    mensagem = models.CharField("Observação da consulta", max_length=200, blank=True, default='')
+    tentativas = models.PositiveSmallIntegerField(default=0)
+    lote = models.ForeignKey(LoteConsultaCnpj, on_delete=models.SET_NULL, null=True, blank=True, related_name='cnpjs')
+    criado_em = models.DateTimeField(auto_now_add=True)
+    consultado_em = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['id']
+        verbose_name = "Consulta de CNPJ"
+        verbose_name_plural = "Consultas de CNPJ"
+
+    def __str__(self):
+        return self.cnpj
+
+    @property
+    def cnpj_formatado(self):
+        c = self.cnpj
+        return f'{c[:2]}.{c[2:5]}.{c[5:8]}/{c[8:12]}-{c[12:]}' if len(c) == 14 else c

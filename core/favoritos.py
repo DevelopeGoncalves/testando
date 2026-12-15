@@ -37,10 +37,13 @@ CATALOGO_FAVORITOS = [
     {'chave': 'baseform_status_emissao', 'aba': 'Base > Formulários', 'titulo': 'Status (Emissões)', 'subtitulo': 'Gerenciar os status da emissão', 'icone': 'fas fa-tasks', 'rota': 'lista_status_emissao', 'permissao': 'base_form_status_emissao'},
     {'chave': 'baseform_retorno_emissao', 'aba': 'Base > Formulários', 'titulo': 'Retorno ao cliente (Emissões)', 'subtitulo': 'Gerenciar os retornos de cada status', 'icone': 'fas fa-reply', 'rota': 'lista_retorno_emissao', 'permissao': 'base_form_retorno_emissao'},
 
+    {'chave': 'baseform_consulta_cnpj', 'aba': 'Base > Formulários', 'titulo': 'Consulta CNPJ', 'subtitulo': 'Base com os dados da Receita (endereço)', 'icone': 'fas fa-search-location', 'rota': 'lista_consulta_cnpj', 'permissao': 'base_form_consulta_cnpj'},
+
     # ---- Base > Processamentos (abrem o pop-up de importação) ----
     {'chave': 'baseproc_unidades', 'aba': 'Base > Processamentos', 'titulo': 'Importar Unidades', 'subtitulo': 'Atualizar base de unidades', 'icone': 'fas fa-file-import', 'rota': 'base_processamentos', 'query': '?abrir=modalImportarUnidades', 'permissao': 'base_proc_unidade'},
     {'chave': 'baseproc_colaboradores', 'aba': 'Base > Processamentos', 'titulo': 'Importar Colaboradores', 'subtitulo': 'Atualizar equipe', 'icone': 'fas fa-file-excel', 'rota': 'base_processamentos', 'query': '?abrir=modalImportarColaboradores', 'permissao': 'base_proc_colaboradores'},
     {'chave': 'baseproc_ramos', 'aba': 'Base > Processamentos', 'titulo': 'Importar Ramos', 'subtitulo': 'Atualizar grupos e ramos', 'icone': 'fas fa-upload', 'rota': 'base_processamentos', 'query': '?abrir=modalImportarRamos', 'permissao': 'base_proc_ramos'},
+    {'chave': 'baseproc_consulta_cnpj', 'aba': 'Base > Processamentos', 'titulo': 'Consulta CNPJ', 'subtitulo': 'Importar planilha e buscar dados do CNPJ', 'icone': 'fas fa-search-location', 'rota': 'processar_consulta_cnpj', 'permissao': 'base_proc_consulta_cnpj'},
 
     # ---- Produção > Processamentos ----
     {'chave': 'prodproc_anbima', 'aba': 'Produção > Processamentos', 'titulo': 'ANBIMA', 'subtitulo': 'Escolher o processamento', 'icone': 'fas fa-cog', 'rota': 'producao_anbima', 'permissao': 'prod_proc_anbima'},

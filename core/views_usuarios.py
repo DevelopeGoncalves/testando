@@ -32,8 +32,8 @@ PERMISSOES_CAMPOS = [
     'base_form_seguradoras', 'base_form_tiposdocumento', 'base_form_ramos',
     'base_form_produtos', 'base_form_agrupamentos', 'base_form_metas',
     'base_form_tipopessoa', 'base_form_clientes', 'base_form_estados_anbima',
-    'base_form_fundos_anbima', 'base_form_status_emissao', 'base_form_retorno_emissao', 'base_proc_unidade',
-    'base_proc_colaboradores', 'base_proc_ramos', 'base_rel',
+    'base_form_fundos_anbima', 'base_form_status_emissao', 'base_form_retorno_emissao', 'base_form_consulta_cnpj', 'base_proc_unidade',
+    'base_proc_colaboradores', 'base_proc_ramos', 'base_proc_consulta_cnpj', 'base_rel',
     
     # PRODUÇÃO
     'prod_vendas_novo', 'prod_vendas_renovacao', 'prod_vendas_endosso', 'prod_vendas_emissao',

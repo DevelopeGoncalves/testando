@@ -17,6 +17,14 @@ class ConsultaCnpjErro(Exception):
     """Falha na consulta; a mensagem pode ser mostrada para a pessoa."""
 
 
+class ConsultaCnpjNaoEncontrado(ConsultaCnpjErro):
+    """A Receita não tem esse CNPJ."""
+
+
+class ConsultaCnpjLimite(ConsultaCnpjErro):
+    """A API gratuita pediu para esperar (limite de consultas)."""
+
+
 def _buscar_json(cnpj):
     pedido = urllib.request.Request(URL_BRASILAPI_CNPJ.format(cnpj=cnpj),
                                     headers={'Accept': 'application/json', 'User-Agent': 'integra-banescor'})
@@ -25,8 +33,12 @@ def _buscar_json(cnpj):
             return json.loads(resp.read().decode('utf-8'))
     except urllib.error.HTTPError as e:
         if e.code in (400, 404):
-            raise ConsultaCnpjErro('CNPJ não encontrado na Receita Federal.')
+            raise ConsultaCnpjNaoEncontrado('CNPJ não encontrado na Receita Federal.')
+        if e.code == 429:
+            raise ConsultaCnpjLimite('Limite de consultas da API atingido. Aguardando para continuar.')
         raise ConsultaCnpjErro('Consulta da Receita indisponível no momento. Preencha os dados manualmente.')
+    except ConsultaCnpjErro:
+        raise
     except Exception:
         raise ConsultaCnpjErro('Consulta da Receita indisponível no momento. Preencha os dados manualmente.')
 
@@ -77,3 +89,22 @@ def consultar_cnpj(cnpj):
     """cnpj: 14 dígitos. Devolve (campos_do_cliente, situacao_cadastral)."""
     dados = _buscar_json(cnpj)
     return mapear_dados(dados), _texto(dados.get('descricao_situacao_cadastral'), 40)
+
+
+def consultar_dados_base(cnpj):
+    """Para a base Consulta CNPJ: só o que a API realmente trouxe (campo ausente fica vazio, nada é
+    inventado). Levanta ConsultaCnpjNaoEncontrado / ConsultaCnpjLimite / ConsultaCnpjErro."""
+    d = _buscar_json(cnpj)
+    base = mapear_dados(d)
+    return {
+        'razao_social': _texto(d.get('razao_social'), 200),
+        'nome_fantasia': _texto(d.get('nome_fantasia'), 200),
+        'situacao': _texto(d.get('descricao_situacao_cadastral'), 40),
+        'logradouro': base['logradouro'],
+        'numero': base['numero'],
+        'complemento': base['complemento'],
+        'bairro': base['bairro'],
+        'cep': base['cep'],
+        'cidade': base['cidade'],
+        'uf': base['uf'],
+    }

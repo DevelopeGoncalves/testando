@@ -578,10 +578,12 @@ class NovoUsuarioForm(BootstrapMixin, forms.Form):
     base_form_fundos_anbima = criar_campo_permissao("↳ Form - Fundos ANBIMA")
     base_form_status_emissao = criar_campo_permissao("↳ Form - Status das emissões")
     base_form_retorno_emissao = criar_campo_permissao("↳ Form - Retorno ao cliente das emissões")
+    base_form_consulta_cnpj = criar_campo_permissao("↳ Form - Consulta CNPJ")
 
     base_proc_unidade = criar_campo_permissao("↳ Proc - Unidade")
     base_proc_colaboradores = criar_campo_permissao("↳ Proc - Colaboradores")
     base_proc_ramos = criar_campo_permissao("↳ Proc - Ramos")
+    base_proc_consulta_cnpj = criar_campo_permissao("↳ Proc - Consulta CNPJ")
 
     base_rel = criar_campo_permissao("↳ Relatórios Base")
 

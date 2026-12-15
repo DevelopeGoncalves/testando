@@ -1,0 +1,127 @@
+{% extends 'core/layout.html' %}
+
+{% block title %}Consulta CNPJ - Processamento{% endblock %}
+
+{% block breadcrumb %}
+    <span style="font-size: 1rem; font-weight: normal;">
+        <a href="{% url 'home' %}" class="text-primary text-decoration-none">Base</a>
+        <span class="text-primary text-decoration-none">/</span>
+        <a href="{% url 'base_processamentos' %}" class="text-primary text-decoration-none">Processamentos</a>
+        <span class="text-primary text-decoration-none">/</span>
+        <span class="text-primary text-decoration-none">Consulta CNPJ</span>
+    </span>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid" style="max-width:1100px;">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <h4 class="m-0"><i class="fas fa-search-location"></i> Consulta CNPJ</h4>
+        {% if request.user.is_superuser or request.user.perfil.base_form_consulta_cnpj > 0 %}
+        <a class="btn btn-outline-primary" href="{% url 'lista_consulta_cnpj' %}"><i class="fas fa-table"></i> Ver a base Consulta CNPJ</a>
+        {% endif %}
+    </div>
+
+    {% if pode_processar %}
+    <div class="card shadow-sm mb-3"><div class="card-body">
+        <h6 class="fw-bold text-primary"><i class="fas fa-file-excel"></i> 1. Escolha a planilha</h6>
+        <p class="text-muted small mb-2">Excel (.xlsx, .xls) ou CSV. A primeira linha precisa ser o cabeçalho. Depois você escolhe em qual coluna estão os CNPJs.</p>
+        <input type="file" id="arquivoCnpj" class="form-control" accept=".xlsx,.xls,.csv">
+        <div class="text-danger small mt-2" id="erroCnpj"></div>
+
+        <div id="passo2" style="display:none;" class="mt-3">
+            <h6 class="fw-bold text-primary"><i class="fas fa-columns"></i> 2. Em qual coluna está o CNPJ?</h6>
+            <div class="row g-2 align-items-end">
+                <div class="col-md-8"><select id="colunaCnpj" class="form-select"></select></div>
+                <div class="col-md-4"><button class="btn btn-success w-100" id="btnIniciar" onclick="iniciar()"><i class="fas fa-play"></i> Iniciar consulta</button></div>
+            </div>
+            <div class="small text-muted mt-2" id="exemplosColuna"></div>
+        </div>
+    </div></div>
+    {% endif %}
+
+    <div class="card shadow-sm mb-3"><div class="card-body">
+        <div class="d-flex justify-content-between align-items-center">
+            <h6 class="fw-bold text-primary mb-0"><i class="fas fa-tasks"></i> Andamento</h6>
+            <span id="estadoFila" class="badge bg-secondary">carregando...</span>
+        </div>
+        <div class="small text-muted mt-1">
+            A API gratuita limita o número de consultas por minuto, então o sistema consulta um CNPJ por vez, com pausa, e espera sozinho quando a API pede.
+            Você pode sair desta tela: a fila continua e retoma mesmo se o sistema for reiniciado. Quando um CNPJ não é encontrado, nada é inventado: fica marcado como "não encontrado".
+        </div>
+        <div id="listaLotes" class="mt-3"></div>
+        {% if pode_processar %}<button class="btn btn-outline-secondary btn-sm mt-2" onclick="reprocessar()"><i class="fas fa-redo"></i> Reprocessar os que deram erro</button>{% endif %}
+    </div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    var tokenCnpj = '', nomeArquivo = '';
+    function msgErro(t) { var e = document.getElementById('erroCnpj'); if (e) e.textContent = t || ''; }
+
+    var inputArq = document.getElementById('arquivoCnpj');
+    if (inputArq) inputArq.addEventListener('change', function () {
+        msgErro(''); document.getElementById('passo2').style.display = 'none';
+        if (!inputArq.files[0]) return;
+        var f = new FormData(); f.append('arquivo', inputArq.files[0]); nomeArquivo = inputArq.files[0].name;
+        msgErro('Lendo a planilha...');
+        fetch("{% url 'consulta_cnpj_previa' %}", { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' }, body: f })
+            .then(function (r) { return r.json(); }).then(function (d) {
+                if (!d.ok) { msgErro(d.erro || 'Não foi possível ler a planilha.'); return; }
+                msgErro(''); tokenCnpj = d.token;
+                var sel = document.getElementById('colunaCnpj'); sel.innerHTML = '';
+                d.colunas.forEach(function (c) {
+                    var o = document.createElement('option'); o.value = c.indice;
+                    o.textContent = 'Coluna ' + (c.indice + 1) + ' - ' + (c.nome || '(sem título)');
+                    o.dataset.exemplos = c.exemplos.join('  |  ');
+                    if (c.indice === d.sugestao) o.selected = true;
+                    sel.appendChild(o);
+                });
+                mostrarExemplos(); document.getElementById('passo2').style.display = '';
+            }).catch(function () { msgErro('Falha de conexão ao enviar a planilha.'); });
+    });
+    var selCol = document.getElementById('colunaCnpj');
+    if (selCol) selCol.addEventListener('change', mostrarExemplos);
+    function mostrarExemplos() {
+        var o = selCol.options[selCol.selectedIndex];
+        document.getElementById('exemplosColuna').textContent = o && o.dataset.exemplos ? 'Exemplos dessa coluna: ' + o.dataset.exemplos : '';
+    }
+    function iniciar() {
+        var btn = document.getElementById('btnIniciar'); btn.disabled = true; msgErro('Lendo os CNPJs e colocando na fila...');
+        var f = new FormData(); f.append('token', tokenCnpj); f.append('coluna', selCol.value); f.append('arquivo', nomeArquivo);
+        fetch("{% url 'consulta_cnpj_iniciar' %}", { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' }, body: f })
+            .then(function (r) { return r.json(); }).then(function (d) {
+                btn.disabled = false;
+                if (!d.ok) { msgErro(d.erro || 'Não foi possível iniciar.'); return; }
+                msgErro('');
+                avisoElegante(d.enfileirados + ' CNPJ(s) entraram na fila de consulta.\n' + d.ja_existentes + ' já estavam na base, ' + d.repetidos + ' repetidos na planilha e ' + d.invalidos + ' vazios/inválidos foram ignorados.', 'Consulta iniciada');
+                document.getElementById('passo2').style.display = 'none'; inputArq.value = '';
+                atualizar();
+            }).catch(function () { btn.disabled = false; msgErro('Falha de conexão.'); });
+    }
+    function reprocessar() {
+        fetch("{% url 'consulta_cnpj_reprocessar' %}", { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' } })
+            .then(function (r) { return r.json(); }).then(function (d) { if (d.ok) { avisoElegante(d.qtd + ' CNPJ(s) voltaram para a fila.', 'Reprocessar'); atualizar(); } });
+    }
+    function atualizar() {
+        fetch("{% url 'consulta_cnpj_progresso' %}").then(function (r) { return r.json(); }).then(function (d) {
+            if (!d.ok) return;
+            var est = document.getElementById('estadoFila');
+            est.className = 'badge ' + (d.na_fila > 0 ? 'bg-warning text-dark' : 'bg-success');
+            est.textContent = d.na_fila > 0 ? d.na_fila + ' na fila - consultando...' : 'Tudo processado';
+            var h = '';
+            d.lotes.forEach(function (l) {
+                var feitos = l.ok + l.nao_encontrado + l.erro, pct = l.enfileirados ? Math.round(feitos * 100 / l.enfileirados) : 100;
+                h += '<div class="border rounded p-2 mb-2"><div class="d-flex justify-content-between small"><strong>' + esc(l.arquivo || 'Planilha') + '</strong><span class="text-muted">' + l.quando + '</span></div>' +
+                     '<div class="progress my-1" style="height:14px;"><div class="progress-bar bg-success" style="width:' + pct + '%">' + pct + '%</div></div>' +
+                     '<div class="small text-muted">' + l.ok + ' consultados · ' + l.nao_encontrado + ' não encontrados · ' + l.erro + ' com erro · ' + l.na_fila + ' na fila · ' +
+                     l.ja_existentes + ' já estavam na base · ' + l.repetidos + ' repetidos · ' + l.invalidos + ' vazios/inválidos (de ' + l.total_linhas + ' linhas)</div></div>';
+            });
+            document.getElementById('listaLotes').innerHTML = h || '<div class="text-muted small">Nenhuma planilha importada ainda.</div>';
+            if (d.na_fila > 0) setTimeout(atualizar, 5000);
+        }).catch(function () { setTimeout(atualizar, 10000); });
+    }
+    function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    atualizar();
+</script>
+{% endblock %}

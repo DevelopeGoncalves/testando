@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.urls import path
-from core import views, views_vendas, views_usuarios, views_base_formularios, views_favoritos, views_links
+from core import views, views_vendas, views_usuarios, views_base_formularios, views_favoritos, views_links, views_consulta_cnpj
 from django.contrib.auth import views as auth_views
 
 
@@ -68,6 +68,13 @@ urlpatterns = [
     path('logout/', views.sair_do_sistema, name='logout'),
     
     path('clientes/', views_base_formularios.lista_clientes, name='lista_clientes'),
+    path('consulta-cnpj/', views_consulta_cnpj.lista_consulta_cnpj, name='lista_consulta_cnpj'),
+    path('consulta-cnpj/exportar/', views_consulta_cnpj.exportar_consulta_cnpj, name='exportar_consulta_cnpj'),
+    path('base/processamentos/consulta-cnpj/', views_consulta_cnpj.processar_consulta_cnpj, name='processar_consulta_cnpj'),
+    path('base/processamentos/consulta-cnpj/previa/', views_consulta_cnpj.consulta_cnpj_previa, name='consulta_cnpj_previa'),
+    path('base/processamentos/consulta-cnpj/iniciar/', views_consulta_cnpj.consulta_cnpj_iniciar, name='consulta_cnpj_iniciar'),
+    path('base/processamentos/consulta-cnpj/progresso/', views_consulta_cnpj.consulta_cnpj_progresso, name='consulta_cnpj_progresso'),
+    path('base/processamentos/consulta-cnpj/reprocessar/', views_consulta_cnpj.consulta_cnpj_reprocessar, name='consulta_cnpj_reprocessar'),
     path('clientes/consultar-cnpj/', views_base_formularios.consultar_cnpj_cliente, name='consultar_cnpj_cliente'),
     
     # 7.1 TELA LOGIN 
