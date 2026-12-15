@@ -58,6 +58,36 @@ def _porte(dados):
     return ''
 
 
+URL_VIACEP = 'https://viacep.com.br/ws/{cep}/json/'
+
+
+def _buscar_viacep(cep8):
+    pedido = urllib.request.Request(URL_VIACEP.format(cep=cep8), headers={'Accept': 'application/json', 'User-Agent': 'integra-banescor'})
+    with urllib.request.urlopen(pedido, timeout=TIMEOUT_SEGUNDOS) as resp:
+        return json.loads(resp.read().decode('utf-8'))
+
+
+def completar_endereco_por_cep(campos):
+    """Para empresário individual/MEI a Receita não divulga logradouro, número e complemento. Quando
+    o logradouro vem vazio mas existe CEP, a rua é buscada pelo CEP na ViaCEP (dado real dos Correios).
+    Só preenche o que está vazio; número e complemento não existem nessa fonte e continuam vazios.
+    Devolve True se usou a ViaCEP. Qualquer falha da ViaCEP é ignorada (o cadastro segue como veio)."""
+    cep = re.sub(r'\D', '', campos.get('cep') or '')
+    if campos.get('logradouro') or len(cep) != 8:
+        return False
+    try:
+        d = _buscar_viacep(cep)
+    except Exception:
+        return False
+    if not isinstance(d, dict) or d.get('erro') or not d.get('logradouro'):
+        return False
+    campos['logradouro'] = _texto(d.get('logradouro'), 100)
+    for chave, via in (('bairro', 'bairro'), ('cidade', 'localidade'), ('uf', 'uf')):
+        if not campos.get(chave) and d.get(via):
+            campos[chave] = _texto(d.get(via), 60 if chave != 'uf' else 2)
+    return True
+
+
 def mapear_dados(dados):
     """Converte a resposta da BrasilAPI nos campos do cadastro de Cliente."""
     logradouro = ' '.join(x for x in [_texto(dados.get('descricao_tipo_de_logradouro'), 20), _texto(dados.get('logradouro'), 100)] if x)
@@ -88,7 +118,9 @@ def mapear_dados(dados):
 def consultar_cnpj(cnpj):
     """cnpj: 14 dígitos. Devolve (campos_do_cliente, situacao_cadastral)."""
     dados = _buscar_json(cnpj)
-    return mapear_dados(dados), _texto(dados.get('descricao_situacao_cadastral'), 40)
+    campos = mapear_dados(dados)
+    completar_endereco_por_cep(campos)
+    return campos, _texto(dados.get('descricao_situacao_cadastral'), 40)
 
 
 def consultar_dados_base(cnpj):
@@ -96,6 +128,7 @@ def consultar_dados_base(cnpj):
     inventado). Levanta ConsultaCnpjNaoEncontrado / ConsultaCnpjLimite / ConsultaCnpjErro."""
     d = _buscar_json(cnpj)
     base = mapear_dados(d)
+    pelo_cep = completar_endereco_por_cep(base)
     return {
         'razao_social': _texto(d.get('razao_social'), 200),
         'nome_fantasia': _texto(d.get('nome_fantasia'), 200),
@@ -107,4 +140,5 @@ def consultar_dados_base(cnpj):
         'cep': base['cep'],
         'cidade': base['cidade'],
         'uf': base['uf'],
+        '_observacao': 'Logradouro obtido pelo CEP (ViaCEP). Número e complemento não informados pela Receita.' if pelo_cep else '',
     }

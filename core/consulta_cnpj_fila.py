@@ -86,9 +86,10 @@ def processar_um(item):
         item.save(update_fields=['status', 'mensagem', 'tentativas'])
         return 'erro'
     else:
+        observacao = dados.pop('_observacao', '')
         for campo, valor in dados.items():
             setattr(item, campo, valor)
-        item.status, item.mensagem = ConsultaCnpj.OK, ''
+        item.status, item.mensagem = ConsultaCnpj.OK, observacao
     item.consultado_em = timezone.now()
     item.save()
     return 'ok'

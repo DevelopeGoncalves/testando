@@ -51,6 +51,10 @@ def lista_consulta_cnpj(request):
             qtd = ConsultaCnpj.objects.filter(status=ConsultaCnpj.ERRO).update(status=ConsultaCnpj.PENDENTE, tentativas=0)
             consulta_cnpj_fila.garantir_worker()
             messages.success(request, f'{qtd} CNPJ(s) com erro voltaram para a fila de consulta.')
+        elif acao == 'reconsultar_incompletos' and nivel >= 2:
+            qtd = ConsultaCnpj.objects.filter(status=ConsultaCnpj.OK, logradouro='').update(status=ConsultaCnpj.PENDENTE, tentativas=0)
+            consulta_cnpj_fila.garantir_worker()
+            messages.success(request, f'{qtd} CNPJ(s) sem logradouro voltaram para a fila para nova consulta.')
         elif acao == 'excluir' and nivel >= 3:
             ids = request.POST.getlist('ids_excluir')
             if ids:
