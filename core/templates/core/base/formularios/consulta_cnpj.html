@@ -25,6 +25,9 @@
             <button class="btn btn-outline-secondary me-1" title="Consulta de novo os CNPJs que ficaram sem logradouro ou sem número (tenta completar o endereço por outras fontes)"><i class="fas fa-sync"></i> Reconsultar endereço incompleto</button>
         </form>
         {% endif %}
+        {% if pode_transferir %}
+        <button class="btn btn-primary me-1" id="btn-enviar-clientes" onclick="enviarParaClientes()" {% if not a_transferir %}disabled{% endif %} title="Leva os CNPJs já consultados para o card Clientes (quem já é cliente só tem os campos vazios preenchidos)"><i class="fas fa-share-square"></i> Enviar para Clientes (<span id="qtd-transferir">{{ a_transferir }}</span>)</button>
+        {% endif %}
         {% if nivel > 2 %}
         <button class="btn btn-danger me-1" onclick="confirmarExclusao('form-delete-consulta-cnpj')"><i class="fas fa-trash-alt"></i> Excluir</button>
         <a class="btn btn-success me-1" href="{% url 'exportar_consulta_cnpj' %}"><i class="fas fa-file-csv"></i> Exportar tudo</a>
@@ -87,6 +90,17 @@
 {% block scripts %}
 <script>
     $(document).ready(function () { iniciarTabelaExcel('tabela-consulta-cnpj'); });
+    function enviarParaClientes() {
+        confirmarElegante('Enviar para o card Clientes os dados já consultados? CNPJ novo vira cliente (Pessoa Jurídica); quem já é cliente só tem os campos vazios preenchidos, nada que já está cadastrado é trocado.', function () {
+            var btn = document.getElementById('btn-enviar-clientes'); btn.disabled = true;
+            fetch("{% url 'consulta_cnpj_transferir' %}", { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' } })
+                .then(function (r) { return r.json(); }).then(function (d) {
+                    if (!d.ok) { btn.disabled = false; avisoElegante(d.erro || 'Não foi possível enviar.', 'Enviar para Clientes'); return; }
+                    avisoElegante(d.criados + ' cliente(s) novo(s) cadastrado(s).\n' + d.atualizados + ' cliente(s) já existente(s) tiveram campos vazios preenchidos.\n' + d.sem_mudanca + ' já estavam completos.' + (d.erros ? '\n' + d.erros + ' com erro.' : ''), 'Enviado para Clientes');
+                    document.getElementById('qtd-transferir').textContent = '0';
+                }).catch(function () { btn.disabled = false; avisoElegante('Falha de conexão.', 'Enviar para Clientes'); });
+        });
+    }
     // Enquanto houver CNPJ na fila, o contador se atualiza sozinho.
     (function () {
         var badge = document.getElementById('badge-fila');

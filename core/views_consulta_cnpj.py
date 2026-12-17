@@ -69,6 +69,8 @@ def lista_consulta_cnpj(request):
     return render(request, 'core/base/formularios/consulta_cnpj.html', {
         'itens': ConsultaCnpj.objects.all().order_by('-id'),
         'nivel': nivel,
+        'a_transferir': ConsultaCnpj.objects.filter(status=ConsultaCnpj.OK, transferido_em__isnull=True).count(),
+        'pode_transferir': nivel >= 2 and _nivel(request.user, 'base_form_clientes') >= 2,
         'resumo': {k: resumo.get(k, 0) for k, _ in ConsultaCnpj.STATUS_CHOICES},
         'status_nomes': dict(ConsultaCnpj.STATUS_CHOICES),
     })
