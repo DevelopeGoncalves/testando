@@ -90,6 +90,7 @@ def processar_um(item):
         for campo, valor in dados.items():
             setattr(item, campo, valor)
         item.status, item.mensagem = ConsultaCnpj.OK, observacao
+        item.transferido_em = None   # dados novos: precisam ser enviados para Clientes de novo
     item.consultado_em = timezone.now()
     item.save()
     return 'ok'

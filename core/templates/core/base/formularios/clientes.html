@@ -57,8 +57,17 @@
                             <th width="2%" class="text-center"><input type="checkbox" class="chk-delete" onclick="toggleDeleteAll(this)"></th>
                             <th class="text-start">Tipo de Pessoa</th>
                             <th class="text-center">CPF/CNPJ</th>
-                            <th class="text-start">Nome</th>
+                            <th class="text-start">Nome / Razão social</th>
+                            <th class="text-start">Nome fantasia</th>
                             <th class="text-start">Nome Social</th>
+                            <th class="text-start">Logradouro</th>
+                            <th class="text-center">Número</th>
+                            <th class="text-start">Complemento</th>
+                            <th class="text-start">Bairro</th>
+                            <th class="text-center">CEP</th>
+                            <th class="text-start">Cidade</th>
+                            <th class="text-center">UF</th>
+                            <th class="text-center">Situação</th>
                             <th class="text-center">Celular</th>
                             <th class="text-center">Telefone</th>
                             <th class="text-start">Email</th>
@@ -85,9 +94,18 @@
                                 <input type="checkbox" name="ids_excluir" value="{{ c.id }}" class="chk-delete chk-row">
                             </td>
                             <td class="text-start fw-bold text-secondary">{{ c.tipo_pessoa.tipo_pessoa|default:'-' }}</td>
-                            <td class="text-center">{{ c.cpf_cnpj|default:'-' }}</td>
+                            <td class="text-center">{{ c.documento_formatado|default:'-' }}</td>
                             <td class="text-start">{{ c.nome }}</td>
+                            <td class="text-start">{{ c.nome_fantasia|default:'-' }}</td>
                             <td class="text-start">{{ c.nome_social|default:'-' }}</td>
+                            <td class="text-start">{{ c.logradouro|default:'-' }}</td>
+                            <td class="text-center">{{ c.numero|default:'-' }}</td>
+                            <td class="text-start">{{ c.complemento|default:'-' }}</td>
+                            <td class="text-start">{{ c.bairro|default:'-' }}</td>
+                            <td class="text-center">{{ c.cep|default:'-' }}</td>
+                            <td class="text-start">{{ c.cidade|default:'-' }}</td>
+                            <td class="text-center">{{ c.uf|default:'-' }}</td>
+                            <td class="text-center">{{ c.situacao_cadastral|default:'-' }}</td>
                             <td class="text-center">{{ c.celular|default:'-' }}</td>
                             <td class="text-center">{{ c.telefone|default:'-' }}</td>
                             <td class="text-start">{{ c.email|default:'-' }}</td>

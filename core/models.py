@@ -107,7 +107,7 @@ class TipoPessoa(models.Model):
 class Cliente(models.Model):
     tipo_pessoa = models.ForeignKey('TipoPessoa', on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Tipo de Pessoa")
     cpf_cnpj = models.CharField("CPF / CNPJ", max_length=14, blank=True, unique=True, null=True)
-    nome = models.CharField("Nome", max_length=60, null=True)
+    nome = models.CharField("Nome", max_length=150, null=True)
     nome_social = models.CharField("Nome Social", max_length=60, blank=True)
     celular = models.CharField("Celular", max_length=11, blank=True, null=True)
     telefone = models.CharField("Telefone", max_length=10, blank=True)
@@ -150,9 +150,21 @@ class Cliente(models.Model):
     bairro = models.CharField("Bairro", max_length=60, blank=True, default='')
     cidade = models.CharField("Cidade", max_length=60, blank=True, default='')
     uf = models.CharField("UF", max_length=2, choices=UF_CHOICES, blank=True, default='')
+    # Vem da Consulta CNPJ (Receita); não é digitado na ficha
+    situacao_cadastral = models.CharField("Situação cadastral", max_length=40, blank=True, default='')
 
     def __str__(self): 
         return self.nome
+
+    @property
+    def documento_formatado(self):
+        """CPF (000.000.000-00) ou CNPJ (00.000.000/0000-00), conforme o tamanho; outro formato fica como está."""
+        d = ''.join(ch for ch in (self.cpf_cnpj or '') if ch.isdigit())
+        if len(d) == 11:
+            return f'{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}'
+        if len(d) == 14:
+            return f'{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}'
+        return self.cpf_cnpj or ''
 
 # TABELAS DE HIERARQUIA E AGRUPAMENTO
 
@@ -1380,6 +1392,7 @@ class ConsultaCnpj(models.Model):
     lote = models.ForeignKey(LoteConsultaCnpj, on_delete=models.SET_NULL, null=True, blank=True, related_name='cnpjs')
     criado_em = models.DateTimeField(auto_now_add=True)
     consultado_em = models.DateTimeField(null=True, blank=True)
+    transferido_em = models.DateTimeField("Enviado para Clientes em", null=True, blank=True)
 
     class Meta:
         ordering = ['id']

@@ -9,14 +9,17 @@ from decimal import Decimal, InvalidOperation
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
+from django.utils import timezone
 from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 from validate_docbr import CNPJ
 
 from . import consulta_cnpj_fila
-from .models import ConsultaCnpj, LoteConsultaCnpj
+from .clientes_sync import buscar_cliente, tipo_pessoa_cliente
+from .models import Cliente, ConsultaCnpj, LoteConsultaCnpj
 
 EXTENSOES = ('.xlsx', '.xls', '.csv')
 TAMANHO_MAX = 60 * 1024 * 1024
@@ -240,6 +243,8 @@ def consulta_cnpj_progresso(request):
             'ja_existentes': lote.ja_existentes, 'enfileirados': lote.enfileirados,
             'ok': por.get('OK', 0), 'nao_encontrado': por.get('NAO_ENCONTRADO', 0), 'erro': por.get('ERRO', 0),
             'na_fila': por.get('PENDENTE', 0) + por.get('PROCESSANDO', 0),
+            'a_transferir': lote.cnpjs.filter(status=ConsultaCnpj.OK, transferido_em__isnull=True).count(),
+            'transferidos': lote.cnpjs.filter(transferido_em__isnull=False).count(),
         })
     return JsonResponse({'ok': True, 'lotes': lotes, 'na_fila': geral.get('PENDENTE', 0) + geral.get('PROCESSANDO', 0),
                          'erros': geral.get('ERRO', 0), 'trabalhador_ativo': consulta_cnpj_fila.worker_ativo()})
@@ -253,3 +258,69 @@ def consulta_cnpj_reprocessar(request):
     qtd = ConsultaCnpj.objects.filter(status=ConsultaCnpj.ERRO).update(status=ConsultaCnpj.PENDENTE, tentativas=0)
     consulta_cnpj_fila.garantir_worker()
     return JsonResponse({'ok': True, 'qtd': qtd})
+
+
+# ---------------------------------------------------------------- Enviar para o card Clientes
+CAMPOS_ENDERECO = (('nome_fantasia', 60), ('logradouro', 100), ('numero', 10), ('complemento', 60),
+                   ('bairro', 60), ('cep', 9), ('cidade', 60), ('uf', 2))
+
+
+def transferir_para_clientes(consultas):
+    """Leva os dados consultados para o cadastro de Clientes (CNPJ e CPF ficam na mesma coluna).
+
+    - CNPJ que ainda não é cliente: cadastra como Pessoa Jurídica.
+    - CNPJ que já é cliente: SÓ preenche o que estiver vazio (nome, celular, e-mail, observações e
+      qualquer endereço já digitado nunca são trocados). A situação cadastral é sempre atualizada,
+      pois é dado da Receita e não digitado pela equipe.
+    Devolve os totais."""
+    total = {'criados': 0, 'atualizados': 0, 'sem_mudanca': 0, 'erros': 0}
+    for c in consultas.iterator(chunk_size=500):
+        try:
+            with transaction.atomic():
+                novos = {campo: (getattr(c, campo) or '')[:lim] for campo, lim in CAMPOS_ENDERECO}
+                cliente = buscar_cliente(c.cnpj)
+                if cliente is None:
+                    Cliente.objects.create(cpf_cnpj=c.cnpj, tipo_pessoa=tipo_pessoa_cliente(c.cnpj, 'Jurídica'),
+                                           nome=(c.razao_social or c.cnpj)[:150], situacao_cadastral=c.situacao[:40], **novos)
+                    total['criados'] += 1
+                else:
+                    alterados = []
+                    for campo, valor in novos.items():
+                        if valor and not getattr(cliente, campo):
+                            setattr(cliente, campo, valor)
+                            alterados.append(campo)
+                    if c.razao_social and not cliente.nome:
+                        cliente.nome = c.razao_social[:150]
+                        alterados.append('nome')
+                    if cliente.tipo_pessoa_id is None:
+                        tp = tipo_pessoa_cliente(c.cnpj, 'Jurídica')
+                        if tp:
+                            cliente.tipo_pessoa = tp
+                            alterados.append('tipo_pessoa')
+                    if c.situacao and c.situacao[:40] != cliente.situacao_cadastral:
+                        cliente.situacao_cadastral = c.situacao[:40]
+                        alterados.append('situacao_cadastral')
+                    if alterados:
+                        cliente.save(update_fields=alterados)
+                        total['atualizados'] += 1
+                    else:
+                        total['sem_mudanca'] += 1
+                c.transferido_em = timezone.now()
+                c.save(update_fields=['transferido_em'])
+        except IntegrityError:
+            total['erros'] += 1
+    return total
+
+
+@login_required
+@require_POST
+def consulta_cnpj_transferir(request):
+    """Botão "Enviar para Clientes" do lote (ou de tudo que já foi consultado e ainda não foi enviado)."""
+    if _nivel(request.user, 'base_proc_consulta_cnpj') < 2 or _nivel(request.user, 'base_form_clientes') < 2:
+        return JsonResponse({'ok': False, 'erro': 'Você precisa de permissão de edição em Consulta CNPJ (Processamentos) e em Clientes.'}, status=403)
+    consultas = ConsultaCnpj.objects.filter(status=ConsultaCnpj.OK, transferido_em__isnull=True)
+    lote_id = request.POST.get('lote', '')
+    if lote_id.isdigit():
+        consultas = consultas.filter(lote_id=int(lote_id))
+    total = transferir_para_clientes(consultas.order_by('id'))
+    return JsonResponse({'ok': True, **total})

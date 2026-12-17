@@ -29,9 +29,6 @@
         <button class="btn btn-danger me-1" onclick="confirmarExclusao('form-delete-consulta-cnpj')"><i class="fas fa-trash-alt"></i> Excluir</button>
         <a class="btn btn-success me-1" href="{% url 'exportar_consulta_cnpj' %}"><i class="fas fa-file-csv"></i> Exportar tudo</a>
         {% endif %}
-        {% if request.user.is_superuser or request.user.perfil.base_proc_consulta_cnpj > 1 %}
-        <a class="btn btn-primary" href="{% url 'processar_consulta_cnpj' %}"><i class="fas fa-file-import"></i> Importar planilha</a>
-        {% endif %}
     </div>
 </div>
 

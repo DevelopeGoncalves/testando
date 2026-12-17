@@ -74,6 +74,7 @@ urlpatterns = [
     path('base/processamentos/consulta-cnpj/previa/', views_consulta_cnpj.consulta_cnpj_previa, name='consulta_cnpj_previa'),
     path('base/processamentos/consulta-cnpj/iniciar/', views_consulta_cnpj.consulta_cnpj_iniciar, name='consulta_cnpj_iniciar'),
     path('base/processamentos/consulta-cnpj/progresso/', views_consulta_cnpj.consulta_cnpj_progresso, name='consulta_cnpj_progresso'),
+    path('base/processamentos/consulta-cnpj/transferir/', views_consulta_cnpj.consulta_cnpj_transferir, name='consulta_cnpj_transferir'),
     path('base/processamentos/consulta-cnpj/reprocessar/', views_consulta_cnpj.consulta_cnpj_reprocessar, name='consulta_cnpj_reprocessar'),
     path('clientes/consultar-cnpj/', views_base_formularios.consultar_cnpj_cliente, name='consultar_cnpj_cliente'),
     
