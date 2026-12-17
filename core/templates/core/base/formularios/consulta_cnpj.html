@@ -26,7 +26,7 @@
         </form>
         {% endif %}
         {% if pode_transferir %}
-        <button class="btn btn-primary me-1" id="btn-enviar-clientes" onclick="enviarParaClientes()" {% if not a_transferir %}disabled{% endif %} title="Leva os CNPJs já consultados para o card Clientes (quem já é cliente só tem os campos vazios preenchidos)"><i class="fas fa-share-square"></i> Enviar para Clientes (<span id="qtd-transferir">{{ a_transferir }}</span>)</button>
+        <button class="btn btn-primary me-1" id="btn-enviar-clientes" data-pendentes="{{ a_transferir }}" onclick="enviarParaClientes()" {% if not a_transferir %}disabled{% endif %} title="Marque as linhas da tabela para enviar só elas. Sem nada marcado, envia todos os já consultados que ainda não foram enviados."><i class="fas fa-share-square"></i> <span id="rotulo-enviar">Enviar para Clientes ({{ a_transferir }})</span></button>
         {% endif %}
         {% if nivel > 2 %}
         <button class="btn btn-danger me-1" onclick="confirmarExclusao('form-delete-consulta-cnpj')"><i class="fas fa-trash-alt"></i> Excluir</button>
@@ -90,17 +90,39 @@
 {% block scripts %}
 <script>
     $(document).ready(function () { iniciarTabelaExcel('tabela-consulta-cnpj'); });
+    // Linhas marcadas (inclusive as de outras páginas da tabela)
+    function idsSelecionados() {
+        var ids = [];
+        tableInstance.$('.chk-row:checked').each(function () { ids.push(this.value); });
+        return ids;
+    }
+    function atualizarBotaoEnviar() {
+        var btn = document.getElementById('btn-enviar-clientes');
+        if (!btn) return;
+        var sel = idsSelecionados().length;
+        var pendentes = parseInt(btn.getAttribute('data-pendentes'), 10) || 0;
+        document.getElementById('rotulo-enviar').textContent = sel ? 'Enviar selecionados para Clientes (' + sel + ')' : 'Enviar para Clientes (' + pendentes + ')';
+        btn.disabled = !sel && !pendentes;
+    }
     function enviarParaClientes() {
-        confirmarElegante('Enviar para o card Clientes os dados já consultados? CNPJ novo vira cliente (Pessoa Jurídica); quem já é cliente só tem os campos vazios preenchidos, nada que já está cadastrado é trocado.', function () {
+        var ids = idsSelecionados();
+        var msg = ids.length
+            ? 'Enviar os ' + ids.length + ' CNPJ(s) selecionado(s) para o card Clientes?'
+            : 'Enviar para o card Clientes todos os dados já consultados que ainda não foram enviados?';
+        confirmarElegante(msg + ' CNPJ novo vira cliente (Pessoa Jurídica); quem já é cliente só tem os campos vazios preenchidos, nada que já está cadastrado é trocado.', function () {
             var btn = document.getElementById('btn-enviar-clientes'); btn.disabled = true;
-            fetch("{% url 'consulta_cnpj_transferir' %}", { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' } })
+            var corpo = new URLSearchParams(); if (ids.length) corpo.append('ids', ids.join(','));
+            fetch("{% url 'consulta_cnpj_transferir' %}", { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}', 'Content-Type': 'application/x-www-form-urlencoded' }, body: corpo.toString() })
                 .then(function (r) { return r.json(); }).then(function (d) {
                     if (!d.ok) { btn.disabled = false; avisoElegante(d.erro || 'Não foi possível enviar.', 'Enviar para Clientes'); return; }
-                    avisoElegante(d.criados + ' cliente(s) novo(s) cadastrado(s).\n' + d.atualizados + ' cliente(s) já existente(s) tiveram campos vazios preenchidos.\n' + d.sem_mudanca + ' já estavam completos.' + (d.erros ? '\n' + d.erros + ' com erro.' : ''), 'Enviado para Clientes');
-                    document.getElementById('qtd-transferir').textContent = '0';
+                    avisoElegante(d.criados + ' cliente(s) novo(s) cadastrado(s).\n' + d.atualizados + ' cliente(s) já existente(s) tiveram campos vazios preenchidos.\n' + d.sem_mudanca + ' já estavam completos.' +
+                        (d.nao_consultados ? '\n' + d.nao_consultados + ' selecionado(s) ainda não consultado(s) (ficaram de fora).' : '') + (d.erros ? '\n' + d.erros + ' com erro.' : ''), 'Enviado para Clientes');
+                    btn.setAttribute('data-pendentes', ids.length ? Math.max(0, (parseInt(btn.getAttribute('data-pendentes'), 10) || 0) - ids.length) : 0);
+                    atualizarBotaoEnviar();
                 }).catch(function () { btn.disabled = false; avisoElegante('Falha de conexão.', 'Enviar para Clientes'); });
         });
     }
+    document.addEventListener('change', function (e) { if (e.target.classList && (e.target.classList.contains('chk-row') || e.target.classList.contains('chk-delete'))) setTimeout(atualizarBotaoEnviar, 0); });
     // Enquanto houver CNPJ na fila, o contador se atualiza sozinho.
     (function () {
         var badge = document.getElementById('badge-fila');

@@ -320,6 +320,14 @@ def consulta_cnpj_transferir(request):
     """Botão "Enviar para Clientes" do lote (ou de tudo que já foi consultado e ainda não foi enviado)."""
     if _nivel(request.user, 'base_proc_consulta_cnpj') < 2 or _nivel(request.user, 'base_form_clientes') < 2:
         return JsonResponse({'ok': False, 'erro': 'Você precisa de permissão de edição em Consulta CNPJ (Processamentos) e em Clientes.'}, status=403)
+    ids = [int(x) for x in request.POST.get('ids', '').split(',') if x.strip().isdigit()]
+    if ids:
+        # Selecionados na tela: envia exatamente esses (só os já consultados; reenviar é seguro, só completa campos vazios)
+        escolhidos = ConsultaCnpj.objects.filter(id__in=ids)
+        nao_consultados = escolhidos.exclude(status=ConsultaCnpj.OK).count()
+        total = transferir_para_clientes(escolhidos.filter(status=ConsultaCnpj.OK).order_by('id'))
+        total['nao_consultados'] = nao_consultados
+        return JsonResponse({'ok': True, **total})
     consultas = ConsultaCnpj.objects.filter(status=ConsultaCnpj.OK, transferido_em__isnull=True)
     lote_id = request.POST.get('lote', '')
     if lote_id.isdigit():
