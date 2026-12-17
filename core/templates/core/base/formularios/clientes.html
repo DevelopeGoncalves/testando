@@ -65,6 +65,8 @@
                             <th class="text-start">Cidade</th>
                             <th class="text-center">UF</th>
                             <th class="text-center">Situação</th>
+                            <th class="text-center">Celular</th>
+                            <th class="text-start">Email</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -96,6 +98,8 @@
                             <td class="text-start">{{ c.cidade|default:'-' }}</td>
                             <td class="text-center">{{ c.uf|default:'-' }}</td>
                             <td class="text-center">{{ c.situacao_cadastral|default:'-' }}</td>
+                            <td class="text-center">{{ c.celular|default:'-' }}</td>
+                            <td class="text-start">{{ c.email|default:'-' }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
