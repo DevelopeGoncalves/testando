@@ -50,6 +50,8 @@
             </div>
             {% endif %}
 
+            <div id="avisoResultado" class="alert shadow-sm" style="display:none;"></div>
+
             <div class="card border-0 shadow-sm" style="border-top: 4px solid #6f42c1 !important;">
                 <div class="card-body p-4">
                     <h5 class="fw-bold mb-1" style="color: #6f42c1;">
@@ -224,6 +226,19 @@
                 document.body.appendChild(a); a.click(); a.remove();
                 window.URL.revokeObjectURL(url);
                 mostrar(false);
+                // Conferência da UF: quantos registros estavam sem UF e foram somados ao estado padrão
+                var aviso = document.getElementById('avisoResultado');
+                var info = (xhr.getResponseHeader('X-Anbima-Sem-Uf') || '').split('|');
+                var qtd = parseInt(info[0], 10) || 0;
+                if (qtd > 0) {
+                    var reserva = (parseFloat(info[1]) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+                    aviso.className = 'alert alert-warning shadow-sm';
+                    aviso.innerHTML = '<strong><i class="fas fa-exclamation-triangle"></i> ' + qtd + ' registro(s) sem UF válida</strong> (' + reserva + ' de reserva) foram somados ao <strong>' + info[2] + '</strong>. Os cálculos seguem os mesmos. Veja cada um na aba <strong>SEM UF (ATRIBUÍDOS AO ES)</strong> da planilha baixada.';
+                } else {
+                    aviso.className = 'alert alert-success shadow-sm';
+                    aviso.innerHTML = '<i class="fas fa-check-circle"></i> Processado. Nenhum registro ficou sem UF.';
+                }
+                aviso.style.display = '';
                 form.reset();
                 form.querySelectorAll('.carga-arquivo').forEach(function (b) { b.style.display = 'none'; b.classList.remove('pronto'); });
             };

@@ -310,6 +310,9 @@ def processar_arquivo(caminho_relatorio, caminho_pprveimpln, data_limite=None, c
         sem_uf = ~uf_limpa.isin(ORDEM_ESTADOS)
         qtd_uf_padrao = int(sem_uf.sum())
         reserva_uf_padrao = round(float(df_extraido.loc[sem_uf, 'Reserva'].sum()), 2)
+        # Só para CONFERÊNCIA (não muda nenhum cálculo): guarda quem estava sem UF e a UF que veio na planilha.
+        df_sem_uf = df_extraido.loc[sem_uf, ['CPF', 'Certificado', 'Fundo', 'Reserva', 'Data de contratacao', 'Cidade']].copy()
+        df_sem_uf['UF informada'] = df_extraido.loc[sem_uf, 'UF'].fillna('').astype(str).str.strip()
         df_extraido['UF'] = uf_limpa.where(~sem_uf, UF_PADRAO)
 
         df_filtrado = df_extraido.copy()
@@ -615,11 +618,26 @@ def processar_arquivo(caminho_relatorio, caminho_pprveimpln, data_limite=None, c
         if resultado is not None:
             resultado['nome_arquivo'] = nome_arquivo_saida
 
+        # Conferência da UF: dos registros sem UF, só os que entraram no processamento (passaram pelos filtros)
+        # foram somados em UF_PADRAO. Eles ganham uma aba própria na planilha, para você ver cada um.
+        df_sem_uf_proc = df_sem_uf[df_sem_uf.index.isin(df_filtrado.index)].copy()
+        df_sem_uf_proc['Reserva'] = df_sem_uf_proc['Reserva'].astype(float)
+        qtd_sem_uf_proc = len(df_sem_uf_proc)
+        reserva_sem_uf_proc = round(float(df_sem_uf_proc['Reserva'].sum()), 2) if qtd_sem_uf_proc else 0.0
+        if resultado is not None:
+            resultado['sem_uf'] = {'qtd': qtd_sem_uf_proc, 'reserva': reserva_sem_uf_proc, 'uf_padrao': UF_PADRAO}
+
         with pd.ExcelWriter(destino_excel, engine='openpyxl') as writer:
             df_agregado_uf.to_excel(writer, sheet_name='VOLUME E CONTAS PF', index=False)
             df_valores_por_fundo_final.to_excel(writer, sheet_name='DETALHE DO ATIVO', index=False)
             df_captacao.to_excel(writer, sheet_name='CAPTAÇÃO LÍQUIDA', index=False)
             df_detalhamento.to_excel(writer, sheet_name='DETALHAMENTO DOS CLIENTES', index=False)
+            if qtd_sem_uf_proc:
+                df_aba_sem_uf = df_sem_uf_proc.rename(columns={'Reserva': 'Reserva (R$)'})
+                df_aba_sem_uf['Data de contratacao'] = df_aba_sem_uf['Data de contratacao'].apply(
+                    lambda d: d.strftime('%d/%m/%Y') if d is not None and not pd.isna(d) else '')
+                df_aba_sem_uf['Atribuído a'] = ESTADOS_FORMATADOS[UF_PADRAO]
+                df_aba_sem_uf.to_excel(writer, sheet_name='SEM UF (ATRIBUÍDOS AO ES)', index=False)
 
             workbook = writer.book
 
@@ -706,8 +724,9 @@ def processar_arquivo(caminho_relatorio, caminho_pprveimpln, data_limite=None, c
 
         print("\n- UF e Cidade (aba VOLUME E CONTAS PF) - origem: Relatório Cliente")
         if qtd_uf_padrao:
-            print(f"  ATENÇÃO: {qtd_uf_padrao} registros sem UF válida (R$ {reserva_uf_padrao:,.2f}) "
-                  f"foram atribuídos a {ESTADOS_FORMATADOS[UF_PADRAO]}.")
+            print(f"  ATENÇÃO: {qtd_sem_uf_proc} registros processados sem UF válida (R$ {reserva_sem_uf_proc:,.2f}) "
+                  f"foram atribuídos a {ESTADOS_FORMATADOS[UF_PADRAO]} - lista na aba 'SEM UF (ATRIBUÍDOS AO ES)'. "
+                  f"(No arquivo de origem há {qtd_uf_padrao} registros sem UF, contando os que ficaram fora pelos filtros.)")
 
         fundos_sem_cadastro = [
             f for f in df_valores_por_fundo_final['Nome do Fundo'].iloc[1:]

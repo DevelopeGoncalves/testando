@@ -632,6 +632,9 @@ def producao_anbima_importacao(request):
             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         )
         response['Content-Disposition'] = f'attachment; filename="{resultado["nome_arquivo"]}"'
+        sem_uf = resultado.get('sem_uf') or {}
+        # Resumo da conferência da UF, que a tela mostra depois do download (os cálculos não mudam)
+        response['X-Anbima-Sem-Uf'] = f"{sem_uf.get('qtd', 0)}|{sem_uf.get('reserva', 0):.2f}|{sem_uf.get('uf_padrao', '')}"
         return response
 
     return render(request, 'core/producao/processamentos/importacao_anbima.html')
