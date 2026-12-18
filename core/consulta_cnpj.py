@@ -141,6 +141,12 @@ def completar_endereco(campos, cnpj, esperar=False):
     return ''
 
 
+def _codigo(valor, tamanho):
+    """Código numérico (município) como texto com zeros à esquerda; vazio se a API não trouxe."""
+    digitos = re.sub(r'\D', '', str(valor if valor is not None else ''))
+    return digitos.zfill(tamanho)[-tamanho:] if digitos and int(digitos) > 0 else ''
+
+
 def mapear_dados(dados):
     """Converte a resposta da BrasilAPI nos campos do cadastro de Cliente."""
     logradouro = ' '.join(x for x in [_texto(dados.get('descricao_tipo_de_logradouro'), 20), _texto(dados.get('logradouro'), 100)] if x)
@@ -193,5 +199,7 @@ def consultar_dados_base(cnpj):
         'cep': base['cep'],
         'cidade': base['cidade'],
         'uf': base['uf'],
+        'codigo_municipio_ibge': _codigo(d.get('codigo_municipio_ibge'), 7),
+        'codigo_municipio_rf': _codigo(d.get('codigo_municipio'), 4),
         '_observacao': observacao,
     }

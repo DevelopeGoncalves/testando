@@ -55,7 +55,7 @@ def lista_consulta_cnpj(request):
             consulta_cnpj_fila.garantir_worker()
             messages.success(request, f'{qtd} CNPJ(s) com erro voltaram para a fila de consulta.')
         elif acao == 'reconsultar_incompletos' and nivel >= 2:
-            qtd = ConsultaCnpj.objects.filter(status=ConsultaCnpj.OK).filter(Q(logradouro='') | Q(numero='')).update(status=ConsultaCnpj.PENDENTE, tentativas=0)
+            qtd = ConsultaCnpj.objects.filter(status=ConsultaCnpj.OK).filter(Q(logradouro='') | Q(numero='') | Q(codigo_municipio_ibge='')).update(status=ConsultaCnpj.PENDENTE, tentativas=0)
             consulta_cnpj_fila.garantir_worker()
             messages.success(request, f'{qtd} CNPJ(s) com endereço incompleto voltaram para a fila para nova consulta.')
         elif acao == 'excluir' and nivel >= 3:
@@ -88,14 +88,14 @@ def exportar_consulta_cnpj(request):
 
     escritor = csv.writer(Eco(), delimiter=';')
     cab = ['CNPJ', 'Razão social', 'Nome fantasia', 'Situação cadastral', 'Logradouro', 'Número', 'Complemento',
-           'Bairro', 'CEP', 'Cidade', 'UF', 'Status da consulta', 'Observação']
+           'Bairro', 'CEP', 'Cidade', 'UF', 'Cód. município (IBGE)', 'Cód. município (Receita)', 'Status da consulta', 'Observação']
     nomes = dict(ConsultaCnpj.STATUS_CHOICES)
 
     def linhas():
         yield '﻿' + escritor.writerow(cab)
         for c in ConsultaCnpj.objects.all().order_by('id').iterator(chunk_size=2000):
             yield escritor.writerow([c.cnpj_formatado, c.razao_social, c.nome_fantasia, c.situacao, c.logradouro, c.numero,
-                                     c.complemento, c.bairro, c.cep, c.cidade, c.uf, nomes.get(c.status, c.status), c.mensagem])
+                                     c.complemento, c.bairro, c.cep, c.cidade, c.uf, c.codigo_municipio_ibge, c.codigo_municipio_rf, nomes.get(c.status, c.status), c.mensagem])
     resp = StreamingHttpResponse(linhas(), content_type='text/csv; charset=utf-8')
     resp['Content-Disposition'] = 'attachment; filename="consulta_cnpj.csv"'
     return resp

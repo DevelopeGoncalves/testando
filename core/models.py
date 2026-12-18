@@ -1386,6 +1386,8 @@ class ConsultaCnpj(models.Model):
     cep = models.CharField("CEP", max_length=9, blank=True, default='')
     cidade = models.CharField("Cidade", max_length=100, blank=True, default='')
     uf = models.CharField("UF", max_length=2, blank=True, default='')
+    codigo_municipio_ibge = models.CharField("Cód. município (IBGE)", max_length=7, blank=True, default='')
+    codigo_municipio_rf = models.CharField("Cód. município (Receita)", max_length=4, blank=True, default='')
     status = models.CharField("Status", max_length=15, choices=STATUS_CHOICES, default=PENDENTE, db_index=True)
     mensagem = models.CharField("Observação da consulta", max_length=200, blank=True, default='')
     tentativas = models.PositiveSmallIntegerField(default=0)
