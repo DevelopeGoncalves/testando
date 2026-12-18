@@ -88,14 +88,14 @@ def exportar_consulta_cnpj(request):
 
     escritor = csv.writer(Eco(), delimiter=';')
     cab = ['CNPJ', 'Razão social', 'Nome fantasia', 'Situação cadastral', 'Logradouro', 'Número', 'Complemento',
-           'Bairro', 'CEP', 'Cidade', 'UF', 'Cód. município (IBGE)', 'Cód. município (Receita)', 'Status da consulta', 'Observação']
+           'Bairro', 'CEP', 'Cidade', 'UF', 'Cód. município (IBGE)', 'Status da consulta', 'Observação']
     nomes = dict(ConsultaCnpj.STATUS_CHOICES)
 
     def linhas():
         yield '﻿' + escritor.writerow(cab)
         for c in ConsultaCnpj.objects.all().order_by('id').iterator(chunk_size=2000):
             yield escritor.writerow([c.cnpj_formatado, c.razao_social, c.nome_fantasia, c.situacao, c.logradouro, c.numero,
-                                     c.complemento, c.bairro, c.cep, c.cidade, c.uf, c.codigo_municipio_ibge, c.codigo_municipio_rf, nomes.get(c.status, c.status), c.mensagem])
+                                     c.complemento, c.bairro, c.cep, c.cidade, c.uf, c.codigo_municipio_ibge, nomes.get(c.status, c.status), c.mensagem])
     resp = StreamingHttpResponse(linhas(), content_type='text/csv; charset=utf-8')
     resp['Content-Disposition'] = 'attachment; filename="consulta_cnpj.csv"'
     return resp

@@ -200,6 +200,5 @@ def consultar_dados_base(cnpj):
         'cidade': base['cidade'],
         'uf': base['uf'],
         'codigo_municipio_ibge': _codigo(d.get('codigo_municipio_ibge'), 7),
-        'codigo_municipio_rf': _codigo(d.get('codigo_municipio'), 4),
         '_observacao': observacao,
     }

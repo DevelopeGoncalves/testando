@@ -61,7 +61,6 @@
                     <th class="text-start">Cidade</th>
                     <th class="text-center">UF</th>
                     <th class="text-center">Cód. município (IBGE)</th>
-                    <th class="text-center">Cód. município (Receita)</th>
                     <th class="text-center">Situação</th>
                     <th class="text-center">Consulta</th>
                 </tr>
@@ -80,7 +79,6 @@
                     <td class="text-start">{{ c.cidade|default:'-' }}</td>
                     <td class="text-center">{{ c.uf|default:'-' }}</td>
                     <td class="text-center">{{ c.codigo_municipio_ibge|default:'-' }}</td>
-                    <td class="text-center">{{ c.codigo_municipio_rf|default:'-' }}</td>
                     <td class="text-center">{{ c.situacao|default:'-' }}</td>
                     <td class="text-center" title="{{ c.mensagem }}">{{ c.get_status_display }}</td>
                 </tr>
