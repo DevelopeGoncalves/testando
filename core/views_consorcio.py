@@ -212,7 +212,13 @@ def consorcio_colunas(request):
         if linha is None:
             salvo = parametros.get('__linha', {}).get('fixo', '')
             linha = int(salvo) if salvo.isdigit() and int(salvo) > 0 else _sugerir_linha_cabecalho(bruto)
-        df = _ler(caminho, aba, linha)
+        try:
+            df = _ler(caminho, aba, linha)
+            aviso = ''
+        except ValueError:
+            # aba vazia ou linha além do fim: não é erro de arquivo, a pessoa escolhe outra aba/linha na tela
+            df = pd.DataFrame()
+            aviso = 'Essa aba não tem dados nessa linha. Escolha outra aba ou outra linha de cabeçalho.'
     except Exception as e:
         if arq:
             try: os.remove(caminho)
@@ -224,7 +230,7 @@ def consorcio_colunas(request):
     colunas = [{'nome': c, 'exemplos': [str(v) for v in df[c].tolist() if str(v).strip()][:3]} for c in df.columns]
     return JsonResponse({'ok': True, 'token': token, 'arquivo': nome_arquivo, 'abas': abas, 'aba': aba, 'linha': linha,
                          'letras': [_letra(i) for i in range(largura)], 'previa': previa,
-                         'linhas': len(df), 'colunas': colunas, 'parametros': parametros})
+                         'linhas': len(df), 'colunas': colunas, 'parametros': parametros, 'aviso': aviso})
 
 
 def _so_digitos(v):

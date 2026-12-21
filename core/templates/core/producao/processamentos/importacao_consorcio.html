@@ -11,6 +11,13 @@
 {% endblock %}
 
 {% block content %}
+<style>
+    /* O layout do sistema força .table-responsive a ficar com overflow visível e 400px de altura mínima; aqui as tabelas precisam rolar dentro da própria caixa. */
+    .cons-scroll { overflow: auto; position: relative; }
+    #tabPrevia { width: max-content; min-width: 100%; margin: 0; }
+    #tabPrevia th, #tabPrevia td { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; padding: 2px 8px; }
+    #tabPrevia thead th { position: sticky; top: 0; z-index: 1; }
+</style>
 <div class="container-fluid pt-3" style="max-width:1100px;">
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <h4 class="m-0 text-secondary"><i class="fas fa-cog"></i> Consórcio - Enviar planilha de dados</h4>
@@ -40,7 +47,7 @@
                 <div class="col-md-3"><label class="form-label small mb-1">Linha do cabeçalho (nº da linha no Excel)</label><input type="number" min="1" class="form-control form-control-sm" id="inpLinha" onchange="recarregar()"></div>
                 <div class="col-md-4 small text-muted">Dica: clique numa linha da prévia abaixo para usá-la como cabeçalho (a linha dos títulos das colunas, como "Proposta", "Grupo", "Quota").</div>
             </div>
-            <div class="table-responsive border rounded mt-2" style="max-height:260px; overflow:auto;">
+            <div class="cons-scroll border rounded mt-2" style="max-height:260px;">
                 <table class="table table-sm table-hover mb-0" style="font-size:.78rem;" id="tabPrevia"></table>
             </div>
         </div>
@@ -48,7 +55,7 @@
         <div id="passo2" style="display:none;" class="mt-3">
             <h6 class="fw-bold text-primary"><i class="fas fa-columns"></i> 3. Qual coluna da planilha alimenta cada campo?</h6>
             <p class="small text-muted">Escolha a coluna ou digite um valor fixo (vale para todas as linhas). Campo sem coluna e sem valor fica em branco.</p>
-            <div class="table-responsive">
+            <div class="cons-scroll">
                 <table class="table table-sm align-middle">
                     <thead class="table-light"><tr><th style="width:34%;">Campo do sistema</th><th style="width:38%;">Coluna da planilha</th><th>Valor fixo</th></tr></thead>
                     <tbody>
@@ -102,6 +109,8 @@
             h += '<tr style="cursor:pointer;" class="' + (r.n === d.linha ? 'table-primary fw-bold' : '') + '" onclick="usarLinha(' + r.n + ')"><td class="text-muted">' + r.n + '</td>' + r.celulas.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>';
         });
         document.getElementById('tabPrevia').innerHTML = h + '</tbody>';
+        var marcada = document.querySelector('#tabPrevia tr.table-primary'), caixa = document.getElementById('tabPrevia').parentElement;
+        if (marcada) caixa.scrollTop = Math.max(0, marcada.offsetTop - 60);   // já mostra a linha do cabeçalho na prévia
         CAMPOS.forEach(function (campo) {
             var sel = document.getElementById('map_' + campo); sel.innerHTML = '<option value="">- não importar -</option>';
             d.colunas.forEach(function (c) { var o = document.createElement('option'); o.value = c.nome; o.textContent = c.nome; o.dataset.ex = c.exemplos.join(' | '); sel.appendChild(o); });
@@ -113,6 +122,7 @@
         });
         document.getElementById('qtdLinhas').textContent = '(' + d.linhas + ' linhas)';
         document.getElementById('passoAba').style.display = ''; document.getElementById('passo2').style.display = '';
+        if (d.aviso) { msg(d.aviso, 'text-warning fw-bold'); document.getElementById('passo2').style.display = 'none'; return; }
         msg(d.abas.length + ' aba(s); aba "' + d.aba + '", cabeçalho na linha ' + d.linha + ': ' + d.colunas.length + ' coluna(s) e ' + d.linhas + ' linha(s) de dados.', 'text-success');
     }
     function enviar(f) {
