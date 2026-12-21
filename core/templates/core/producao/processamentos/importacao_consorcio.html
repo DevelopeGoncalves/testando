@@ -107,16 +107,28 @@
 
         <div id="passo2" style="display:none;" class="mt-3">
             <h6 class="fw-bold text-primary"><i class="fas fa-columns"></i> 3. Qual coluna da planilha alimenta cada campo?</h6>
-            <p class="small text-muted">Escolha a coluna ou digite um valor fixo (vale para todas as linhas). Campo sem coluna e sem valor fica em branco.</p>
+            <p class="small text-muted">Escolha a coluna da planilha. Em <b>Seguradora</b>, <b>Grupo/Ramo</b> e <b>Tipo documento</b> você também pode escolher em <b>Relacionamento</b> o cadastro da base que vale para todas as linhas (usado quando não há coluna mapeada). Nos demais campos, digite um valor fixo. Campo sem coluna e sem valor fica em branco.</p>
             <div class="cons-scroll">
                 <table class="table table-sm align-middle">
-                    <thead class="table-light"><tr><th style="width:34%;">Campo do sistema</th><th style="width:38%;">Coluna da planilha</th><th>Valor fixo</th></tr></thead>
+                    <thead class="table-light"><tr><th style="width:26%;">Campo do sistema</th><th style="width:30%;">Coluna da planilha</th><th style="width:26%;">Relacionamento</th><th>Valor fixo</th></tr></thead>
                     <tbody>
                     {% for c in campos %}
                     <tr>
                         <td class="fw-bold">{{ c.label }}</td>
                         <td><select class="form-select form-select-sm sel-col" id="map_{{ c.nome }}"></select><div class="small text-muted ex-col" id="ex_{{ c.nome }}"></div></td>
+                        {% if c.nome == 'seguradora' %}
+                        <td><select class="form-select form-select-sm" id="fixo_{{ c.nome }}"><option value="">-- Branco --</option>{% for o in seguradoras_base %}<option value="{{ o.seguradora }}">{{ o.seguradora }}</option>{% endfor %}</select></td>
+                        <td><span class="text-muted small">—</span></td>
+                        {% elif c.nome == 'grupo_ramo' %}
+                        <td><select class="form-select form-select-sm" id="fixo_{{ c.nome }}"><option value="">-- Branco --</option>{% for o in ramos_base %}<option value="{{ o.grupo_e_ramo }}">{{ o.grupo_e_ramo }}</option>{% endfor %}</select></td>
+                        <td><span class="text-muted small">—</span></td>
+                        {% elif c.nome == 'tipo_documento' %}
+                        <td><select class="form-select form-select-sm" id="fixo_{{ c.nome }}"><option value="">-- Branco --</option>{% for o in tipos_doc %}<option value="{{ o.tipo_documento }}">{{ o.tipo_documento }}</option>{% endfor %}</select></td>
+                        <td><span class="text-muted small">—</span></td>
+                        {% else %}
+                        <td><span class="text-muted small">—</span></td>
                         <td><input type="text" class="form-control form-control-sm" id="fixo_{{ c.nome }}" maxlength="150"></td>
+                        {% endif %}
                     </tr>
                     {% endfor %}
                     </tbody>
@@ -249,7 +261,7 @@
             var s = salvos[campo] || {}; var alvo = s.col;
             if (!alvo) { var n = norm(campo.replace('_', '')); d.colunas.forEach(function (c) { if (!alvo && norm(c.nome) === n) alvo = c.nome; }); }
             if (alvo) sel.value = alvo; if (sel.value !== (alvo || '')) sel.value = '';
-            document.getElementById('fixo_' + campo).value = s.fixo || '';
+            var fx = document.getElementById('fixo_' + campo); fx.value = s.fixo || '';   // (no select, valor que não existe mais na base vira "Branco")
             mostrarEx(campo);
         });
         document.getElementById('qtdLinhas').textContent = '(' + d.linhas + ' linhas)';

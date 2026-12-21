@@ -183,6 +183,8 @@ def producao_consorcio_import(request):
         'mes_producao_atual': produto.mes_producao_em_aberto if produto else None,
         'importados': importados,
         'seguradoras_base': Seguradora.objects.all().order_by('seguradora'),
+        'ramos_base': Ramo.objects.all().order_by('grupo_e_ramo'),
+        'tipos_doc': TipoDocumento.objects.all().order_by('tipo_documento'),
         'regras_seg': CompatibilidadeSeguradoraConsorcio.objects.select_related('seguradora_base').order_by('id'),
     })
 
