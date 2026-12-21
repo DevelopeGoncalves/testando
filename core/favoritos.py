@@ -61,8 +61,8 @@ CATALOGO_FAVORITOS = [
 ]
 POR_CHAVE = {c['chave']: c for c in CATALOGO_FAVORITOS}
 
-# Painéis de Produção > Formulários (um por agrupamento): só Odonto e Habitacional têm painel pronto.
-PAINEIS_PRODUCAO = [('habitacional', 'prod_form_habitacional'), ('odonto', 'prod_form_odonto')]
+# Painéis de Produção > Formulários (um por agrupamento): Odonto, Habitacional e Consórcio têm painel pronto.
+PAINEIS_PRODUCAO = [('habitacional', 'prod_form_habitacional'), ('odonto', 'prod_form_odonto'), ('cons', 'prod_form_consorcio')]
 
 
 def _nivel(user, campo):

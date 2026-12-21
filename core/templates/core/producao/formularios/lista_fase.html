@@ -370,6 +370,8 @@
                         </div>
                     </div>
 
+                    {# Consórcio: só o Bloco Apólice (o bloco de Vidas/Endosso fica escondido) #}
+                    <div {% if eh_consorcio %}style="display:none;"{% endif %}>
                     <div id="container-endossos">
                         <div class="bloco-endosso" id="endosso-1">
                             <h5 class="text-primary border-bottom pb-2 mb-3 mt-5 titulo-endosso"><i class="fas fa-sync-alt"></i> {% if 'odonto' in agrupamento.agrupamento|lower %}Vidas{% else %}1º Endosso{% endif %}</h5>
@@ -481,6 +483,7 @@
                         <button type="button" class="btn btn-sm btn-outline-primary fw" onclick="abrirModalEndosso()">
                             <i class="fas fa-plus"></i> {% if 'odonto' in agrupamento.agrupamento|lower %}Adicionar outra Vida{% else %}Adicionar outro Endosso{% endif %}
                         </button>
+                    </div>
                     </div>
                     <!-- Observações foi movida para o Bloco Apólice (enquadrada igual "Dados complementares" do Vendas/Novo). -->
                 </div>

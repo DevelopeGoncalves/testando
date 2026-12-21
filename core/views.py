@@ -1772,6 +1772,8 @@ def producao_lista_fase(request, agrupamento_id, fase):
 
     # alex campo obrigatorio odonto pendentes: so vale para Odonto e so na fase Pendentes.
     eh_odonto_pendentes = ('odonto' in agrupamento.agrupamento.lower()) and (fase_banco == 'PENDENTES')
+    # Consórcio usa só o Bloco Apólice da ficha (sem o bloco de Vidas/Endosso)
+    eh_consorcio = _sufixo_perfil_agrupamento(agrupamento) == 'consorcio'
 
     pode_editar = nivel >= 2
     # Regra de apagar por fase:
@@ -1862,13 +1864,15 @@ def producao_lista_fase(request, agrupamento_id, fase):
             reg.documento = request.POST.get('documento')
             
             endosso_principal_input = request.POST.get('endosso')
-            if not endosso_principal_input or not endosso_principal_input.strip():
+            if eh_consorcio:
+                endosso_principal_input = (endosso_principal_input or '').strip()   # Consórcio não tem endosso/vidas
+            elif not endosso_principal_input or not endosso_principal_input.strip():
                 msg_erro = "O número do endosso principal não pode ficar vazio."
                 if is_ajax: return JsonResponse({'sucesso': False, 'erro': msg_erro}, status=400)
                 messages.error(request, msg_erro)
                 return redirect('producao_lista_fase', agrupamento_id=agrupamento.id, fase=fase)
             
-            reg.endosso = endosso_principal_input.strip()
+            reg.endosso = (endosso_principal_input or '').strip()
 
             # COMENTADO POR HENRIQUE A PEDIDO DE ADRIEL
             if reg.fase.upper() == 'PENDENTES':
@@ -2200,6 +2204,7 @@ def producao_lista_fase(request, agrupamento_id, fase):
         'exclusao_emitidos_sem_restricao_mes': exclusao_emitidos_sem_restricao_mes,
         # alex campo obrigatorio odonto pendentes
         'eh_odonto_pendentes': eh_odonto_pendentes,
+        'eh_consorcio': eh_consorcio,
         'campos_obrigatorios_odonto_pendentes': CAMPOS_OBRIGATORIOS_ODONTO_PENDENTES,
     }
 
