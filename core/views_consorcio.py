@@ -60,23 +60,88 @@ def _pasta_temp():
     return pasta
 
 
-def _ler(caminho):
+def _letra(i):
+    """Índice da coluna (0 = A) em letra de Excel: 0 -> A, 26 -> AA."""
+    nome = ''
+    i += 1
+    while i:
+        i, resto = divmod(i - 1, 26)
+        nome = chr(65 + resto) + nome
+    return nome
+
+
+def _abas(caminho):
+    """Nomes das abas do arquivo (CSV e arquivos sem abas devolvem uma só)."""
+    ext = os.path.splitext(caminho)[1].lower()
+    try:
+        if ext == '.xlsx':
+            import openpyxl
+            wb = openpyxl.load_workbook(caminho, read_only=True)
+            nomes = list(wb.sheetnames)
+            wb.close()
+            return nomes or ['Planilha']
+        if ext == '.xls':
+            import xlrd
+            wb = xlrd.open_workbook(caminho, on_demand=True)
+            nomes = list(wb.sheet_names())
+            wb.release_resources()
+            return nomes or ['Planilha']
+    except Exception:
+        pass
+    return ['Planilha']
+
+
+def _ler_bruto(caminho, aba):
+    """A aba inteira como texto, SEM supor onde fica o cabeçalho (linhas e colunas como estão no Excel)."""
     ext = os.path.splitext(caminho)[1].lower()
     if ext == '.csv':
         for enc in ('utf-8-sig', 'latin-1'):
             try:
-                df = pd.read_csv(caminho, sep=None, engine='python', encoding=enc, dtype=str, keep_default_na=False)
-                break
+                return pd.read_csv(caminho, sep=None, engine='python', encoding=enc, dtype=str, header=None, keep_default_na=False).fillna('')
             except UnicodeDecodeError:
                 continue
-        else:
-            raise ValueError('Não consegui ler o CSV.')
-    else:
+        raise ValueError('Não consegui ler o CSV.')
+    try:
+        return pd.read_excel(caminho, sheet_name=aba, header=None, dtype=str, keep_default_na=False).fillna('')
+    except Exception:
+        # arquivo ".xls" que na verdade é uma tabela HTML (alguns sistemas exportam assim): sem abas
         with open(caminho, 'rb') as f:
-            df = ler_excel_robusto(f, dtype=str)
-    df = df.fillna('')
-    df.columns = [str(c).strip() for c in df.columns]
+            df = ler_excel_robusto(f, dtype=str).fillna('')
+        return pd.concat([pd.DataFrame([[str(c) for c in df.columns]]), pd.DataFrame(df.values.tolist())], ignore_index=True)
+
+
+def _ler(caminho, aba=None, linha=1):
+    """Lê a aba escolhida usando a linha informada (número da linha no Excel) como cabeçalho.
+    Cabeçalho em branco vira "Coluna X" (letra do Excel) e coluna sem título e sem dados é descartada;
+    título repetido ganha " (2)"."""
+    bruto = _ler_bruto(caminho, aba)
+    linha = max(1, int(linha or 1))
+    if linha > len(bruto):
+        raise ValueError('A linha do cabeçalho está além do fim da aba.')
+    titulos = [str(v).strip() for v in bruto.iloc[linha - 1].tolist()]
+    dados = bruto.iloc[linha:].reset_index(drop=True)
+    nomes, usados, manter = [], {}, []
+    for i, t in enumerate(titulos):
+        if not t and not dados.iloc[:, i].astype(str).str.strip().ne('').any():
+            continue                        # coluna sem título e vazia (sobra de célula mesclada)
+        nome = t or f'Coluna {_letra(i)}'
+        usados[nome] = usados.get(nome, 0) + 1
+        if usados[nome] > 1:
+            nome = f'{nome} ({usados[nome]})'
+        nomes.append(nome)
+        manter.append(i)
+    df = dados.iloc[:, manter].copy()
+    df.columns = nomes
     return df
+
+
+def _sugerir_linha_cabecalho(bruto):
+    """Primeira linha (dentre as 60 primeiras) com 4+ células preenchidas seguida de outra linha assim."""
+    cheias = [sum(1 for v in bruto.iloc[i].tolist() if str(v).strip()) for i in range(min(60, len(bruto)))]
+    for i in range(len(cheias) - 1):
+        if cheias[i] >= 4 and cheias[i + 1] >= 4:
+            return i + 1
+    return 1
 
 
 def _parametros_salvos():
@@ -102,36 +167,64 @@ def producao_consorcio_import(request):
     })
 
 
+def _caminho_do_token(token):
+    if not re.fullmatch(r'\d+-[0-9a-f]{32}', token or ''):
+        return None
+    return next((str(_pasta_temp() / (token + e)) for e in EXTENSOES if os.path.exists(_pasta_temp() / (token + e))), None)
+
+
 @login_required
 @require_POST
 def consorcio_colunas(request):
-    """Recebe a planilha, guarda e devolve as colunas (com exemplos) para a pessoa escolher o mapeamento."""
+    """1ª chamada: recebe a planilha, guarda e devolve as abas. Também serve para trocar a aba ou a linha do
+    cabeçalho (manda o token de volta): devolve a prévia das primeiras linhas e as colunas daquele cabeçalho."""
     if _nivel_proc(request.user) < 2:
         return JsonResponse({'ok': False, 'erro': 'Acesso negado.'}, status=403)
     arq = request.FILES.get('arquivo')
-    if not arq:
-        return JsonResponse({'ok': False, 'erro': 'Escolha a planilha.'}, status=400)
-    ext = os.path.splitext(arq.name)[1].lower()
-    if ext not in EXTENSOES:
-        return JsonResponse({'ok': False, 'erro': 'Envie uma planilha Excel (.xlsx, .xls) ou CSV.'}, status=400)
-    if arq.size > TAMANHO_MAX:
-        return JsonResponse({'ok': False, 'erro': 'A planilha passa de 60 MB. Divida em partes.'}, status=400)
-    token = f'{request.user.id}-{uuid.uuid4().hex}'
-    caminho = _pasta_temp() / (token + ext)
-    with open(caminho, 'wb') as f:
-        for parte in arq.chunks():
-            f.write(parte)
+    if arq:
+        ext = os.path.splitext(arq.name)[1].lower()
+        if ext not in EXTENSOES:
+            return JsonResponse({'ok': False, 'erro': 'Envie uma planilha Excel (.xlsx, .xls) ou CSV.'}, status=400)
+        if arq.size > TAMANHO_MAX:
+            return JsonResponse({'ok': False, 'erro': 'A planilha passa de 60 MB. Divida em partes.'}, status=400)
+        token = f'{request.user.id}-{uuid.uuid4().hex}'
+        caminho = str(_pasta_temp() / (token + ext))
+        with open(caminho, 'wb') as f:
+            for parte in arq.chunks():
+                f.write(parte)
+        nome_arquivo = arq.name
+    else:
+        token = request.POST.get('token', '')
+        caminho = _caminho_do_token(token) if token.startswith(f'{request.user.id}-') else None
+        nome_arquivo = request.POST.get('arquivo', '')
+        if not caminho:
+            return JsonResponse({'ok': False, 'erro': 'A planilha não foi encontrada. Escolha de novo.'}, status=400)
+
+    parametros = _parametros_salvos()
+    abas = _abas(caminho)
+    aba = request.POST.get('aba') or (parametros.get('__aba', {}).get('fixo') if parametros.get('__aba', {}).get('fixo') in abas else abas[0])
+    if aba not in abas:
+        aba = abas[0]
     try:
-        df = _ler(str(caminho))
-    except Exception:
-        os.remove(caminho)
-        return JsonResponse({'ok': False, 'erro': 'Não consegui ler a planilha. Confira se o arquivo está íntegro.'}, status=400)
-    colunas = []
-    for c in df.columns:
-        exemplos = [str(v) for v in df[c].tolist() if str(v).strip()][:3]
-        colunas.append({'nome': c, 'exemplos': exemplos})
-    return JsonResponse({'ok': True, 'token': token, 'arquivo': arq.name, 'linhas': len(df), 'colunas': colunas,
-                         'parametros': _parametros_salvos()})
+        bruto = _ler_bruto(caminho, aba)
+        linha_txt = request.POST.get('linha', '').strip()
+        linha = int(linha_txt) if linha_txt.isdigit() and int(linha_txt) > 0 else None
+        if linha is None:
+            salvo = parametros.get('__linha', {}).get('fixo', '')
+            linha = int(salvo) if salvo.isdigit() and int(salvo) > 0 else _sugerir_linha_cabecalho(bruto)
+        df = _ler(caminho, aba, linha)
+    except Exception as e:
+        if arq:
+            try: os.remove(caminho)
+            except OSError: pass
+        return JsonResponse({'ok': False, 'erro': str(e) if isinstance(e, ValueError) else 'Não consegui ler a planilha. Confira se o arquivo está íntegro e se a linha do cabeçalho está certa.'}, status=400)
+
+    largura = min(bruto.shape[1], 14)
+    previa = [{'n': i + 1, 'celulas': [str(v)[:40] for v in bruto.iloc[i, :largura].tolist()]} for i in range(min(40, len(bruto)))]
+    colunas = [{'nome': c, 'exemplos': [str(v) for v in df[c].tolist() if str(v).strip()][:3]} for c in df.columns]
+    return JsonResponse({'ok': True, 'token': token, 'arquivo': nome_arquivo, 'abas': abas, 'aba': aba, 'linha': linha,
+                         'letras': [_letra(i) for i in range(largura)], 'previa': previa,
+                         'linhas': len(df), 'colunas': colunas, 'parametros': parametros})
 
 
 def _so_digitos(v):
@@ -145,9 +238,7 @@ def consorcio_importar(request):
     if _nivel_proc(request.user) < 2:
         return JsonResponse({'ok': False, 'erro': 'Acesso negado.'}, status=403)
     token = request.POST.get('token', '')
-    if not re.fullmatch(rf'{request.user.id}-[0-9a-f]{{32}}', token):
-        return JsonResponse({'ok': False, 'erro': 'Envio inválido. Escolha a planilha de novo.'}, status=400)
-    caminho = next((str(_pasta_temp() / (token + e)) for e in EXTENSOES if os.path.exists(_pasta_temp() / (token + e))), None)
+    caminho = _caminho_do_token(token) if token.startswith(f'{request.user.id}-') else None
     if not caminho:
         return JsonResponse({'ok': False, 'erro': 'A planilha não foi encontrada. Escolha de novo.'}, status=400)
 
@@ -161,10 +252,11 @@ def consorcio_importar(request):
         return JsonResponse({'ok': False, 'erro': 'A aba "IMPORTADOS" já possui registros do Consórcio. Valide ou apague-os antes de importar outra planilha.'}, status=400)
     mes_producao = produto.mes_producao_em_aberto.strftime('%m/%Y')
 
+    aba, linha = request.POST.get('aba', ''), request.POST.get('linha', '').strip()
     try:
-        df = _ler(caminho)
+        df = _ler(caminho, aba if aba in _abas(caminho) else None, int(linha) if linha.isdigit() else 1)
     except Exception:
-        return JsonResponse({'ok': False, 'erro': 'Não consegui ler a planilha.'}, status=400)
+        return JsonResponse({'ok': False, 'erro': 'Não consegui ler a planilha com essa aba e linha de cabeçalho.'}, status=400)
 
     mapa = {}
     for c in CAMPOS_CONSORCIO:
@@ -175,6 +267,8 @@ def consorcio_importar(request):
         return JsonResponse({'ok': False, 'erro': 'Escolha a coluna do Documento (é obrigatório).'}, status=400)
 
     if request.POST.get('salvar') == '1':
+        ParametrizacaoConsorcio.objects.update_or_create(campo_sistema='__aba', defaults={'coluna_excel': '', 'valor_fixo': aba[:150]})
+        ParametrizacaoConsorcio.objects.update_or_create(campo_sistema='__linha', defaults={'coluna_excel': '', 'valor_fixo': linha[:10]})
         for n, m in mapa.items():
             ParametrizacaoConsorcio.objects.update_or_create(campo_sistema=n, defaults={'coluna_excel': m['col'], 'valor_fixo': m['fixo']})
 
