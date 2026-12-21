@@ -14,13 +14,14 @@ from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from .auditoria import registrar_auditoria_backend
 from .clientes_sync import dados_do_cliente, sincronizar_cliente
-from .models import (Agrupamento, CompatibilidadeSeguradora, ParametrizacaoConsorcio, Produto, Ramo,
+from .models import (Agrupamento, CompatibilidadeSeguradoraConsorcio, ParametrizacaoConsorcio, Produto, Ramo,
                      RegistroProducao, Seguradora, TipoDocumento)
-from .views import _nivel_formulario, ler_excel_robusto
+from .views import _nivel_formulario, _texto_comparavel, ler_excel_robusto
 
 CAMPOS_CONSORCIO = [
     {'nome': 'seguradora', 'label': 'Seguradora'},
@@ -153,6 +154,23 @@ def producao_consorcio_import(request):
     if _nivel_proc(request.user) == 0:
         messages.error(request, 'Acesso Negado.')
         return redirect('home')
+    if request.method == 'POST' and request.POST.get('acao') == 'salvar_compatibilidade_seguradora':
+        if _nivel_proc(request.user) < 2:
+            messages.error(request, 'Seu nível de acesso permite apenas consultar.')
+            return redirect('producao_consorcio_import')
+        textos = request.POST.getlist('seg_planilha[]')
+        ids = request.POST.getlist('seg_base[]')
+        with transaction.atomic():
+            CompatibilidadeSeguradoraConsorcio.objects.all().delete()
+            vistos = set()
+            for texto, seg_id in zip(textos, ids):
+                chave = texto.strip().upper()
+                if chave and seg_id and chave not in vistos:
+                    vistos.add(chave)
+                    CompatibilidadeSeguradoraConsorcio.objects.create(nome_planilha=chave[:150], seguradora_base_id=seg_id)
+        messages.success(request, 'Relacionamentos de Seguradora salvos com sucesso!')
+        return redirect(reverse('producao_consorcio_import') + '?area=seguradoras')
+
     ag = _agrupamento()
     produto = Produto.objects.filter(agrupamento=ag).first() if ag else None
     importados = RegistroProducao.objects.filter(agrupamento=ag, fase='IMPORTADOS').count() if ag else 0
@@ -164,6 +182,8 @@ def producao_consorcio_import(request):
         'pode_fechar_mes': _nivel_formulario(request.user, ag) >= 3 if ag else False,
         'mes_producao_atual': produto.mes_producao_em_aberto if produto else None,
         'importados': importados,
+        'seguradoras_base': Seguradora.objects.all().order_by('seguradora'),
+        'regras_seg': CompatibilidadeSeguradoraConsorcio.objects.select_related('seguradora_base').order_by('id'),
     })
 
 
@@ -278,7 +298,7 @@ def consorcio_importar(request):
         for n, m in mapa.items():
             ParametrizacaoConsorcio.objects.update_or_create(campo_sistema=n, defaults={'coluna_excel': m['col'], 'valor_fixo': m['fixo']})
 
-    depara_seg = {r.nome_planilha.upper(): r.seguradora_base for r in CompatibilidadeSeguradora.objects.select_related('seguradora_base')}
+    depara_seg = {_texto_comparavel(r.nome_planilha): r.seguradora_base for r in CompatibilidadeSeguradoraConsorcio.objects.select_related('seguradora_base')}
     limites = {f.name: f.max_length for f in RegistroProducao._meta.get_fields() if getattr(f, 'max_length', None)}
 
     def valor(row, campo):
@@ -300,7 +320,7 @@ def consorcio_importar(request):
                 continue
 
             seg_txt, ramo_txt, td_txt = valor(row, 'seguradora'), valor(row, 'grupo_ramo'), valor(row, 'tipo_documento')
-            seg = depara_seg.get(seg_txt.upper()) or (Seguradora.objects.filter(seguradora__iexact=seg_txt).first() if seg_txt else None)
+            seg = depara_seg.get(_texto_comparavel(seg_txt)) or (Seguradora.objects.filter(seguradora__iexact=seg_txt).first() if seg_txt else None)
             ramo = (Ramo.objects.filter(grupo_e_ramo__iexact=ramo_txt).first() or Ramo.objects.filter(ramo__iexact=ramo_txt).first()) if ramo_txt else None
             td = TipoDocumento.objects.filter(tipo_documento__iexact=td_txt).first() if td_txt else None
             if seg_txt and not seg: nao_achou['seguradora'].add(seg_txt)

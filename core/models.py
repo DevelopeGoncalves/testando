@@ -1257,6 +1257,19 @@ class ParametrizacaoConsorcio(models.Model):
         verbose_name_plural = "Parametrizações Consórcio"
 
 
+class CompatibilidadeSeguradoraConsorcio(models.Model):
+    """De-para do Consórcio: o texto que vem na planilha -> a Seguradora cadastrada na base."""
+    nome_planilha = models.CharField("Seguradora da planilha", max_length=150, unique=True)
+    seguradora_base = models.ForeignKey('Seguradora', on_delete=models.CASCADE, verbose_name="Seguradora da base")
+
+    def __str__(self):
+        return f"{self.nome_planilha} -> {self.seguradora_base.seguradora}"
+
+    class Meta:
+        verbose_name = "Compatibilidade de Seguradora (Consórcio)"
+        verbose_name_plural = "Compatibilidades de Seguradora (Consórcio)"
+
+
 """                             HENRIQUE                                                                    """
 from datetime import timedelta
 from django.core.exceptions import ValidationError

@@ -6,7 +6,7 @@
     <span style="font-size: 1rem; font-weight: normal;">
         <span class="text-primary">Produção</span> /
         <a href="{% url 'producao_processamentos' %}" class="text-primary text-decoration-none">Processamentos</a> /
-        <span class="text-primary">Consórcio</span>
+        <span class="text-primary" id="bc-consorcio">Consórcio</span>
     </span>
 {% endblock %}
 
@@ -19,20 +19,73 @@
     #tabPrevia thead th { position: sticky; top: 0; z-index: 1; }
 </style>
 <div class="container-fluid pt-3" style="max-width:1100px;">
-    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <h4 class="m-0 text-secondary"><i class="fas fa-cog"></i> Consórcio - Enviar planilha de dados</h4>
-        {% if agrupamento %}<a class="btn btn-outline-primary" href="{% url 'producao_formularios_painel' agrupamento.id %}"><i class="fas fa-layer-group"></i> Abrir o painel do Consórcio</a>{% endif %}
-    </div>
 
     {% if not agrupamento %}
         <div class="alert alert-warning">Cadastre o Agrupamento "Consórcio" em Base &gt; Formulários &gt; Agrupamentos antes de importar.</div>
     {% else %}
 
-    <div class="small text-muted mb-3">
-        Mês da produção em aberto: <strong>{{ mes_producao_atual|date:"m/Y"|default:"não definido (Base > Formulários > Produtos)" }}</strong>
-        {% if importados %} · <span class="text-danger">A aba IMPORTADOS já tem {{ importados }} registro(s). Valide ou apague-os antes de importar outra planilha.</span>{% endif %}
+    <!-- 1º nível: administradora (hoje só a Embracon) -->
+    <div id="menu-inicial" class="row mt-2">
+        <div class="col-md-3 mb-4">
+            <div class="card shadow-sm h-100" style="cursor: pointer; border: none; border-radius: 6px; border-top: 4px solid #6f42c1;" onclick="mostrarAcoes()">
+                <div class="card-body text-center d-flex flex-column justify-content-center align-items-center" style="min-height: 140px;">
+                    <i class="fas fa-handshake fa-3x mb-3" style="color: #6f42c1;"></i>
+                    <h6 class="fw-bold text-dark m-0" style="font-size: 1.1rem;">Embracon</h6>
+                </div>
+            </div>
+        </div>
     </div>
 
+    <!-- 2º nível: o que fazer -->
+    <div id="menu-acoes" style="display: none;" class="mt-2">
+        <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+            <h5 class="text-dark fw-bold mb-0"><i class="fas fa-handshake me-2" style="color:#6f42c1;"></i> Embracon</h5>
+            <div class="d-flex gap-2">
+                <a class="btn btn-sm btn-outline-primary" href="{% url 'producao_formularios_painel' agrupamento.id %}"><i class="fas fa-layer-group"></i> Abrir o painel do Consórcio</a>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="voltarInicio()"><i class="fas fa-arrow-left"></i> Voltar</button>
+            </div>
+        </div>
+        <div class="row">
+            <div class="col-md-4 mb-4">
+                <div class="card shadow-sm h-100" style="cursor: pointer; border: none; border-radius: 6px; border-top: 4px solid #0d6efd;" onclick="mostrarArea('area-importar')">
+                    <div class="card-body text-center d-flex flex-column justify-content-center align-items-center" style="min-height: 140px;">
+                        <i class="fas fa-file-excel fa-3x mb-3" style="color: #0d6efd;"></i>
+                        <h6 class="fw-bold text-dark m-0" style="font-size: 1.1rem;">Importar</h6>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-4">
+                <div class="card shadow-sm h-100" style="cursor: pointer; border: none; border-radius: 6px; border-top: 4px solid #fd7e14;" onclick="mostrarArea('area-seguradoras')">
+                    <div class="card-body text-center d-flex flex-column justify-content-center align-items-center" style="min-height: 140px;">
+                        <i class="fas fa-hands-helping fa-3x mb-3" style="color: #fd7e14;"></i>
+                        <h6 class="fw-bold text-dark m-0" style="font-size: 1.1rem;">Relacionar Seguradoras</h6>
+                        <p class="text-muted small m-0 mt-1">Parâmetro de compatibilidade</p>
+                    </div>
+                </div>
+            </div>
+            {% if pode_fechar_mes %}
+            <div class="col-md-4 mb-4">
+                <div class="card shadow-sm h-100" style="cursor: pointer; border: none; border-radius: 6px; border-top: 4px solid #212529;" onclick="confirmarFecharMes()">
+                    <div class="card-body text-center d-flex flex-column justify-content-center align-items-center" style="min-height: 140px;">
+                        <i class="fas fa-calendar-check fa-3x mb-3 text-dark"></i>
+                        <h6 class="fw-bold text-dark m-0" style="font-size: 1.1rem;">Fechamento do Mês</h6>
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- ÁREA IMPORTAR (a escolha das colunas é feita aqui mesmo, junto com a importação) -->
+    <div id="area-importar" class="area-cons mt-2" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+            <h5 class="text-dark fw-bold mb-0"><i class="fas fa-file-excel me-2" style="color:#0d6efd;"></i> Importar - Embracon</h5>
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="voltarParaAcoes()"><i class="fas fa-arrow-left"></i> Voltar</button>
+        </div>
+        <div class="small text-muted mb-3">
+            Mês da produção em aberto: <strong>{{ mes_producao_atual|date:"m/Y"|default:"não definido (Base > Formulários > Produtos)" }}</strong>
+            {% if importados %} · <span class="text-danger">A aba IMPORTADOS já tem {{ importados }} registro(s). Valide ou apague-os antes de importar outra planilha.</span>{% endif %}
+        </div>
     {% if pode_importar %}
     <div class="card shadow-sm mb-3"><div class="card-body">
         <h6 class="fw-bold text-primary"><i class="fas fa-file-excel"></i> 1. Escolha a planilha</h6>
@@ -74,15 +127,74 @@
         </div>
         <div id="resultado" class="mt-3"></div>
     </div></div>
-    {% else %}
+        {% else %}
         <div class="alert alert-info">Seu acesso permite apenas consultar. Para importar planilhas é preciso permissão de edição em Processamentos &gt; Consórcio.</div>
-    {% endif %}
+        {% endif %}
+    </div>
+
+    <!-- ÁREA RELACIONAR SEGURADORAS -->
+    <div id="area-seguradoras" class="area-cons mt-2" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+            <h5 class="text-dark fw-bold mb-0"><i class="fas fa-hands-helping me-2" style="color: #fd7e14;"></i> Relacionar Seguradoras</h5>
+            <div class="d-flex align-items-center gap-2">
+                {% if pode_importar %}
+                <button type="button" class="btn btn-danger btn-sm fw-bold shadow-sm" onclick="removerSelecionadosSeg()" title="Apagar selecionados"><i class="fas fa-trash-alt"></i></button>
+                <button type="button" class="btn btn-sm fw-bold" style="color:#fd7e14; border:1px solid #fd7e14; background:transparent;" onclick="addLinhaSeg()"><i class="fas fa-plus me-1"></i> Novo</button>
+                <button type="button" class="btn text-white btn-sm fw-bold shadow-sm" style="background-color:#fd7e14;" onclick="document.getElementById('form-rel-seg').submit()"><i class="fas fa-save me-1"></i> Salvar Relacionamentos</button>
+                {% endif %}
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="voltarParaAcoes()"><i class="fas fa-arrow-left"></i> Voltar</button>
+            </div>
+        </div>
+        <div class="bg-white p-3 rounded border">
+            <p class="text-muted small mb-3">
+                Vincule o texto que vem na coluna da planilha mapeada em <b>Seguradora</b> com a <b>Seguradora</b> cadastrada em Base &gt; Formulários &gt; Seguradoras.
+                A comparação ignora acento, maiúscula/minúscula e espaço a mais.
+            </p>
+            <form id="form-rel-seg" method="post">
+                {% csrf_token %}
+                <input type="hidden" name="acao" value="salvar_compatibilidade_seguradora">
+                <div class="cons-scroll">
+                    <table class="table table-sm mb-0 align-middle table-hover">
+                        <thead class="table-light border-bottom border-top">
+                            <tr class="small text-muted">
+                                <th width="40px" class="ps-3 py-2 text-center"><input type="checkbox" class="form-check-input border-secondary" onclick="document.querySelectorAll('.chk-seg-row').forEach(function (c) { c.checked = this.checked; }.bind(this))"></th>
+                                <th class="py-2">Seguradora da planilha (texto)</th>
+                                <th class="py-2">Seguradora da base (relacionamento)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="corpo-rel-seg">
+                            {% for regra in regras_seg %}
+                            <tr>
+                                <td class="ps-3 py-2 text-center"><input type="checkbox" class="form-check-input border-secondary chk-seg-row"></td>
+                                <td class="py-2"><input type="text" name="seg_planilha[]" class="form-control form-control-sm" value="{{ regra.nome_planilha }}"></td>
+                                <td class="py-2">
+                                    <select name="seg_base[]" class="form-select form-select-sm">
+                                        <option value="">-- Selecione a Seguradora --</option>
+                                        {% for sg in seguradoras_base %}<option value="{{ sg.id }}" {% if sg.id == regra.seguradora_base_id %}selected{% endif %}>{{ sg.seguradora }}</option>{% endfor %}
+                                    </select>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <template id="modelo-linha-seg">
+                    <tr>
+                        <td class="ps-3 py-2 text-center"><input type="checkbox" class="form-check-input border-secondary chk-seg-row"></td>
+                        <td class="py-2"><input type="text" name="seg_planilha[]" class="form-control form-control-sm" placeholder="Ex: PORTO CONSORCIO"></td>
+                        <td class="py-2">
+                            <select name="seg_base[]" class="form-select form-select-sm">
+                                <option value="">-- Selecione a Seguradora --</option>
+                                {% for sg in seguradoras_base %}<option value="{{ sg.id }}">{{ sg.seguradora }}</option>{% endfor %}
+                            </select>
+                        </td>
+                    </tr>
+                </template>
+            </form>
+        </div>
+    </div>
 
     {% if pode_fechar_mes %}
-    <div class="card shadow-sm mb-3" style="border-top:4px solid #212529; cursor:pointer;" onclick="confirmarFecharMes()">
-        <div class="card-body d-flex align-items-center gap-3"><i class="fas fa-calendar-check fa-2x text-dark"></i>
-            <div><h6 class="fw-bold m-0">Fechamento do Mês</h6><div class="small text-muted">Avança o "Mês Prod." do Consórcio para o mês seguinte.</div></div></div>
-    </div>
     <form id="form-fechar-mes" method="post" action="{% url 'producao_fechar_mes' agrupamento_id=agrupamento.id %}" class="d-none">{% csrf_token %}</form>
     {% endif %}
     {% endif %}
@@ -91,6 +203,26 @@
 
 {% block scripts %}
 <script>
+    // ---- navegação (mesmo padrão do Odonto) ----
+    function mostrarAcoes() { document.getElementById('menu-inicial').style.display = 'none'; esconderAreas(); document.getElementById('menu-acoes').style.display = ''; }
+    function voltarInicio() { document.getElementById('menu-acoes').style.display = 'none'; document.getElementById('menu-inicial').style.display = ''; }
+    function esconderAreas() { document.querySelectorAll('.area-cons').forEach(function (a) { a.style.display = 'none'; }); }
+    function mostrarArea(id) { document.getElementById('menu-acoes').style.display = 'none'; esconderAreas(); document.getElementById(id).style.display = ''; }
+    function voltarParaAcoes() { esconderAreas(); document.getElementById('menu-acoes').style.display = ''; }
+    function addLinhaSeg() {
+        var t = document.getElementById('modelo-linha-seg'); document.getElementById('corpo-rel-seg').appendChild(t.content.cloneNode(true));
+    }
+    function removerSelecionadosSeg() {
+        var marcados = document.querySelectorAll('.chk-seg-row:checked');
+        if (!marcados.length) { avisoElegante('Marque as linhas que deseja apagar.', 'Relacionar Seguradoras'); return; }
+        confirmarElegante('Apagar as linhas marcadas? Elas só deixam de valer depois de clicar em "Salvar Relacionamentos".', function () {
+            marcados.forEach(function (c) { c.closest('tr').remove(); });
+        });
+    }
+    (function () {   // volta direto para a área indicada (ex.: depois de salvar os relacionamentos)
+        var area = new URLSearchParams(location.search).get('area');
+        if (area === 'seguradoras' && document.getElementById('area-seguradoras')) { document.getElementById('menu-inicial').style.display = 'none'; mostrarArea('area-seguradoras'); }
+    })();
     var token = '', nomeArq = '', salvos = {};
     var CAMPOS = [{% for c in campos %}'{{ c.nome }}'{% if not forloop.last %},{% endif %}{% endfor %}];
     function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
