@@ -412,6 +412,8 @@ def producao_formularios_painel(request, agrupamento_id):
         'valor_importados': valor_importados,
         'valor_pendentes': valor_pendentes,
         'valor_emitidos': valor_emitidos,
+        # Importados e Pendentes: Editor já apaga (mesma regra da lista); Leitor só consulta.
+        'pode_apagar_importados': _nivel_formulario(request.user, agrupamento) >= 2 and qtd_importados > 0,
     })
 
 
@@ -2135,6 +2137,19 @@ def producao_lista_fase(request, agrupamento_id, fase):
                 partes.append('bloqueio=emitir')
                 return redirect(f"{reverse('producao_lista_fase', args=[agrupamento.id, 'pendentes'])}?{'&'.join(partes)}")
 
+            return redirect('producao_formularios_painel', agrupamento_id=agrupamento.id)
+
+        elif acao == 'apagar_todos':
+            # Card IMPORTADOS do painel: apaga de uma vez tudo que está em Importados deste produto
+            # (Importados só vem de planilha, então dá para importar de novo). Não vale para as outras fases.
+            if fase_banco != 'IMPORTADOS':
+                messages.error(request, 'Apagar todos só está disponível em Importados.')
+                return redirect('producao_lista_fase', agrupamento_id=agrupamento.id, fase=fase)
+            qs_todos = RegistroProducao.objects.filter(agrupamento=agrupamento, fase__iexact='IMPORTADOS')
+            qtd_todos = qs_todos.count()
+            qs_todos.delete()
+            registrar_auditoria_backend(usuario=user, acao="Excluiu", detalhe=f"Apagou todos os Importados de {agrupamento.agrupamento} ({qtd_todos} registos)")
+            messages.success(request, f'{qtd_todos} registo(s) de Importados apagado(s) com sucesso!')
             return redirect('producao_formularios_painel', agrupamento_id=agrupamento.id)
 
         else:

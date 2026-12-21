@@ -40,6 +40,16 @@
                 </div>
             </div>
         </a>
+        {% if pode_apagar_importados %}
+        <form id="form-apagar-importados" method="post" action="{% url 'producao_lista_fase' agrupamento_id=agrupamento.id fase='importados' %}" class="mt-2">
+            {% csrf_token %}
+            <input type="hidden" name="acao" value="apagar_todos">
+            <button type="button" class="btn btn-sm btn-outline-danger w-100"
+                    onclick="confirmarElegante('Apagar TODOS os {{ qtd_importados }} registro(s) de Importados de {{ agrupamento.agrupamento|escapejs }}? Esta ação não pode ser desfeita (para ter os dados de novo é preciso importar a planilha outra vez).', function () { document.getElementById('form-apagar-importados').submit(); }, { titulo: 'Apagar todos os Importados', textoConfirmar: 'Sim, apagar todos', corBotao: 'danger' })">
+                <i class="fas fa-trash-alt"></i> Apagar todos os importados
+            </button>
+        </form>
+        {% endif %}
     </div>
 
     <!-- Card PENDENTES -->
