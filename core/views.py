@@ -431,6 +431,8 @@ def _redirect_pos_fechamento(agrupamento):
         return redirect('producao_odonto_import')
     if 'habitacional' in nome:
         return redirect('producao_habitacional_import')
+    if 'cons' in nome:
+        return redirect('producao_consorcio_import')
     return redirect('producao_processamentos')
 
 

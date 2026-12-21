@@ -49,6 +49,7 @@ CATALOGO_FAVORITOS = [
     {'chave': 'prodproc_anbima', 'aba': 'Produção > Processamentos', 'titulo': 'ANBIMA', 'subtitulo': 'Escolher o processamento', 'icone': 'fas fa-cog', 'rota': 'producao_anbima', 'permissao': 'prod_proc_anbima'},
     {'chave': 'prodproc_anbima_antigo', 'aba': 'Produção > Processamentos > ANBIMA', 'titulo': 'ANBIMA (até nov/2026)', 'subtitulo': 'Processar planilha de previdência (ANBIMA)', 'icone': 'fas fa-cog', 'rota': 'producao_anbima_antigo', 'permissao': 'prod_proc_anbima'},
     {'chave': 'prodproc_anbima_importacao', 'aba': 'Produção > Processamentos > ANBIMA', 'titulo': 'ANBIMA', 'subtitulo': 'Novo processamento (3 arquivos)', 'icone': 'fas fa-cog', 'rota': 'producao_anbima_importacao', 'permissao': 'prod_proc_anbima'},
+    {'chave': 'prodproc_consorcio', 'aba': 'Produção > Processamentos', 'titulo': 'Consórcio', 'subtitulo': 'Enviar planilha de dados', 'icone': 'fas fa-cog', 'rota': 'producao_consorcio_import', 'permissao': 'prod_proc_consorcio'},
     {'chave': 'prodproc_habitacional', 'aba': 'Produção > Processamentos', 'titulo': 'Habitacional', 'subtitulo': 'Enviar planilha de dados', 'icone': 'fas fa-cog', 'rota': 'producao_habitacional_import', 'permissao': 'prod_proc_habitacional'},
     {'chave': 'prodproc_odonto', 'aba': 'Produção > Processamentos', 'titulo': 'Odonto', 'subtitulo': 'Enviar planilha de dados', 'icone': 'fas fa-cog', 'rota': 'producao_odonto_import', 'permissao': 'prod_proc_odonto'},
 

@@ -1,0 +1,130 @@
+{% extends 'core/layout.html' %}
+
+{% block title %}Consórcio - Processamento{% endblock %}
+
+{% block breadcrumb %}
+    <span style="font-size: 1rem; font-weight: normal;">
+        <span class="text-primary">Produção</span> /
+        <a href="{% url 'producao_processamentos' %}" class="text-primary text-decoration-none">Processamentos</a> /
+        <span class="text-primary">Consórcio</span>
+    </span>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid pt-3" style="max-width:1100px;">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <h4 class="m-0 text-secondary"><i class="fas fa-cog"></i> Consórcio - Enviar planilha de dados</h4>
+        {% if agrupamento %}<a class="btn btn-outline-primary" href="{% url 'producao_formularios_painel' agrupamento.id %}"><i class="fas fa-layer-group"></i> Abrir o painel do Consórcio</a>{% endif %}
+    </div>
+
+    {% if not agrupamento %}
+        <div class="alert alert-warning">Cadastre o Agrupamento "Consórcio" em Base &gt; Formulários &gt; Agrupamentos antes de importar.</div>
+    {% else %}
+
+    <div class="small text-muted mb-3">
+        Mês da produção em aberto: <strong>{{ mes_producao_atual|date:"m/Y"|default:"não definido (Base > Formulários > Produtos)" }}</strong>
+        {% if importados %} · <span class="text-danger">A aba IMPORTADOS já tem {{ importados }} registro(s). Valide ou apague-os antes de importar outra planilha.</span>{% endif %}
+    </div>
+
+    {% if pode_importar %}
+    <div class="card shadow-sm mb-3"><div class="card-body">
+        <h6 class="fw-bold text-primary"><i class="fas fa-file-excel"></i> 1. Escolha a planilha</h6>
+        <p class="text-muted small mb-2">Excel (.xlsx, .xls) ou CSV, com o cabeçalho na primeira linha. Os dados dos clientes vão para o card <strong>Base &gt; Formulários &gt; Clientes</strong> (pelo CPF/CNPJ) e cada registro do Consórcio fica ligado ao cliente.</p>
+        <input type="file" id="arquivoCons" class="form-control" accept=".xlsx,.xls,.csv">
+        <div class="small mt-2" id="msgCons"></div>
+
+        <div id="passo2" style="display:none;" class="mt-3">
+            <h6 class="fw-bold text-primary"><i class="fas fa-columns"></i> 2. Qual coluna da planilha alimenta cada campo?</h6>
+            <p class="small text-muted">Escolha a coluna ou digite um valor fixo (vale para todas as linhas). Campo sem coluna e sem valor fica em branco.</p>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle">
+                    <thead class="table-light"><tr><th style="width:34%;">Campo do sistema</th><th style="width:38%;">Coluna da planilha</th><th>Valor fixo</th></tr></thead>
+                    <tbody>
+                    {% for c in campos %}
+                    <tr>
+                        <td class="fw-bold">{{ c.label }}</td>
+                        <td><select class="form-select form-select-sm sel-col" id="map_{{ c.nome }}"></select><div class="small text-muted ex-col" id="ex_{{ c.nome }}"></div></td>
+                        <td><input type="text" class="form-control form-control-sm" id="fixo_{{ c.nome }}" maxlength="150"></td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="salvarPadrao" checked><label class="form-check-label small" for="salvarPadrao">Guardar essas escolhas como padrão para as próximas importações</label></div>
+            <button class="btn btn-success" id="btnImportar" onclick="importar()"><i class="fas fa-play"></i> Importar <span id="qtdLinhas"></span></button>
+        </div>
+        <div id="resultado" class="mt-3"></div>
+    </div></div>
+    {% else %}
+        <div class="alert alert-info">Seu acesso permite apenas consultar. Para importar planilhas é preciso permissão de edição em Processamentos &gt; Consórcio.</div>
+    {% endif %}
+
+    {% if pode_fechar_mes %}
+    <div class="card shadow-sm mb-3" style="border-top:4px solid #212529; cursor:pointer;" onclick="confirmarFecharMes()">
+        <div class="card-body d-flex align-items-center gap-3"><i class="fas fa-calendar-check fa-2x text-dark"></i>
+            <div><h6 class="fw-bold m-0">Fechamento do Mês</h6><div class="small text-muted">Avança o "Mês Prod." do Consórcio para o mês seguinte.</div></div></div>
+    </div>
+    <form id="form-fechar-mes" method="post" action="{% url 'producao_fechar_mes' agrupamento_id=agrupamento.id %}" class="d-none">{% csrf_token %}</form>
+    {% endif %}
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    var token = '', nomeArq = '', salvos = {};
+    var CAMPOS = [{% for c in campos %}'{{ c.nome }}'{% if not forloop.last %},{% endif %}{% endfor %}];
+    function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    function msg(t, cls) { var e = document.getElementById('msgCons'); if (e) { e.className = 'small mt-2 ' + (cls || 'text-muted'); e.textContent = t || ''; } }
+    function norm(t) { return String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+    var arq = document.getElementById('arquivoCons');
+    if (arq) arq.addEventListener('change', function () {
+        document.getElementById('passo2').style.display = 'none'; document.getElementById('resultado').innerHTML = '';
+        if (!arq.files[0]) return;
+        nomeArq = arq.files[0].name; var f = new FormData(); f.append('arquivo', arq.files[0]); msg('Lendo a planilha...');
+        fetch("{% url 'consorcio_colunas' %}", { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' }, body: f })
+            .then(function (r) { return r.json(); }).then(function (d) {
+                if (!d.ok) { msg(d.erro || 'Não foi possível ler.', 'text-danger'); return; }
+                msg(d.linhas + ' linha(s) e ' + d.colunas.length + ' coluna(s) encontradas.', 'text-success');
+                token = d.token; salvos = d.parametros || {};
+                CAMPOS.forEach(function (campo) {
+                    var sel = document.getElementById('map_' + campo); sel.innerHTML = '<option value="">- não importar -</option>';
+                    d.colunas.forEach(function (c) { var o = document.createElement('option'); o.value = c.nome; o.textContent = c.nome; o.dataset.ex = c.exemplos.join(' | '); sel.appendChild(o); });
+                    var s = salvos[campo] || {}; var alvo = s.col;
+                    if (!alvo) { var n = norm(campo.replace('_', '')); d.colunas.forEach(function (c) { if (!alvo && norm(c.nome) === n) alvo = c.nome; }); }
+                    if (alvo) sel.value = alvo; if (sel.value !== (alvo || '')) sel.value = '';
+                    document.getElementById('fixo_' + campo).value = s.fixo || '';
+                    mostrarEx(campo);
+                });
+                document.getElementById('qtdLinhas').textContent = '(' + d.linhas + ' linhas)';
+                document.getElementById('passo2').style.display = '';
+            }).catch(function () { msg('Falha de conexão ao enviar a planilha.', 'text-danger'); });
+    });
+    function mostrarEx(campo) { var sel = document.getElementById('map_' + campo), o = sel.options[sel.selectedIndex]; document.getElementById('ex_' + campo).textContent = o && o.dataset.ex ? 'Ex.: ' + o.dataset.ex : ''; }
+    document.querySelectorAll('.sel-col').forEach(function (s) { s.addEventListener('change', function () { mostrarEx(s.id.replace('map_', '')); }); });
+
+    function importar() {
+        var btn = document.getElementById('btnImportar'); btn.disabled = true;
+        var f = new FormData(); f.append('token', token); f.append('arquivo', nomeArq);
+        CAMPOS.forEach(function (c) { f.append('map_' + c, document.getElementById('map_' + c).value); f.append('fixo_' + c, document.getElementById('fixo_' + c).value); });
+        if (document.getElementById('salvarPadrao').checked) f.append('salvar', '1');
+        document.getElementById('resultado').innerHTML = '<div class="text-muted"><span class="spinner-border spinner-border-sm"></span> Importando... não feche esta aba.</div>';
+        fetch("{% url 'consorcio_importar' %}", { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' }, body: f })
+            .then(function (r) { return r.json(); }).then(function (d) {
+                btn.disabled = false; var el = document.getElementById('resultado');
+                if (!d.ok) { el.innerHTML = '<div class="alert alert-danger mb-0">' + esc(d.erro || 'Não foi possível importar.') + '</div>'; return; }
+                var h = '<div class="alert alert-success"><strong>' + d.importados + ' registro(s) importado(s)</strong> para a aba IMPORTADOS.<br>' +
+                        d.clientes_ligados + ' ligado(s) ao cadastro de Clientes (criados ou atualizados pelo CPF/CNPJ).' +
+                        (d.duplicados ? '<br>' + d.duplicados + ' repetido(s) ignorado(s).' : '') + (d.sem_documento ? '<br>' + d.sem_documento + ' linha(s) sem documento ignorada(s).' : '') + '</div>';
+                var nomes = { seguradora: 'Seguradora', grupo_ramo: 'Grupo/Ramo', tipo_documento: 'Tipo documento' };
+                Object.keys(d.nao_achou || {}).forEach(function (k) { h += '<div class="alert alert-warning py-2 mb-2"><strong>' + nomes[k] + ' não encontrado(a) na base</strong> (esses registros ficaram sem ' + nomes[k] + ', complete na ficha): ' + d.nao_achou[k].map(esc).join(', ') + '</div>'; });
+                el.innerHTML = h; document.getElementById('passo2').style.display = 'none'; arq.value = '';
+            }).catch(function () { btn.disabled = false; document.getElementById('resultado').innerHTML = '<div class="alert alert-danger">Falha de conexão.</div>'; });
+    }
+    function confirmarFecharMes() {
+        confirmarElegante('Tem certeza que deseja fechar o mês? Todos os registros de Emitidos do mês atual ficam congelados e o "Mês Prod." do Consórcio avança para o mês seguinte.',
+            function () { document.getElementById('form-fechar-mes').submit(); }, { titulo: 'Fechamento do Mês', textoConfirmar: 'Sim, fechar o mês', corBotao: 'dark' });
+    }
+</script>
+{% endblock %}

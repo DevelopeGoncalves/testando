@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.urls import path
-from core import views, views_vendas, views_usuarios, views_base_formularios, views_favoritos, views_links, views_consulta_cnpj
+from core import views, views_vendas, views_usuarios, views_base_formularios, views_favoritos, views_links, views_consulta_cnpj, views_consorcio
 from django.contrib.auth import views as auth_views
 
 
@@ -59,6 +59,9 @@ urlpatterns = [
     path('producao/processamentos/anbima/antigo/', views.producao_anbima_antigo, name='producao_anbima_antigo'),
     path('producao/processamentos/anbima/importacao/', views.producao_anbima_importacao, name='producao_anbima_importacao'),
     path('producao/processamentos/odonto/', views.producao_odonto_import, name='producao_odonto_import'),
+    path('producao/processamentos/consorcio/', views_consorcio.producao_consorcio_import, name='producao_consorcio_import'),
+    path('producao/processamentos/consorcio/colunas/', views_consorcio.consorcio_colunas, name='consorcio_colunas'),
+    path('producao/processamentos/consorcio/importar/', views_consorcio.consorcio_importar, name='consorcio_importar'),
     path('producao/processamentos/base-novo/', views.producao_base_novo_import, name='producao_base_novo_import'),
 
     

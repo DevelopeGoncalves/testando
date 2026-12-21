@@ -1243,6 +1243,20 @@ class ParametrizacaoOdonto(models.Model):
         unique_together = [('origem', 'campo_sistema')]
 
 
+class ParametrizacaoConsorcio(models.Model):
+    """Padrão salvo da importação do Consórcio: qual coluna da planilha (ou valor fixo) alimenta cada campo."""
+    campo_sistema = models.CharField(max_length=100, unique=True)
+    coluna_excel = models.CharField(max_length=150, blank=True, null=True)
+    valor_fixo = models.CharField(max_length=150, blank=True, null=True)
+
+    def __str__(self):
+        return self.campo_sistema
+
+    class Meta:
+        verbose_name = "Parametrização Consórcio"
+        verbose_name_plural = "Parametrizações Consórcio"
+
+
 """                             HENRIQUE                                                                    """
 from datetime import timedelta
 from django.core.exceptions import ValidationError
