@@ -13,6 +13,7 @@
 from django.core.management.base import BaseCommand
 
 from core.clientes_sync import (
+    buscar_cliente,
     dados_do_cliente,
     propagar_para_registros,
     sincronizar_cliente,
@@ -48,9 +49,7 @@ class Command(BaseCommand):
                 ligados += 1
                 continue
 
-            existia = Cliente.objects.filter(
-                cpf_cnpj=somente_digitos(registro.cpf_cnpj)[:14]
-            ).exists()
+            existia = buscar_cliente(registro.cpf_cnpj, registro.tipo_pessoa) is not None
 
             cliente = sincronizar_cliente(
                 cpf_cnpj=registro.cpf_cnpj,

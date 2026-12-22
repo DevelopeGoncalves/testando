@@ -1,10 +1,13 @@
 # Testes da regra "card Clientes e a base" (ver core/clientes_sync.py):
 #   python manage.py test core.tests_clientes_sync
 
+from io import StringIO
+
+from django.core.management import call_command
 from django.test import TestCase
 
-from .clientes_sync import sincronizar_cliente
-from .models import Cliente, RegistroProducao, TipoPessoa
+from .clientes_sync import atualizar_cliente_da_receita, sincronizar_cliente
+from .models import Cliente, ConsultaCnpj, RegistroProducao, TipoPessoa
 
 
 class SincronizacaoClienteTests(TestCase):
@@ -78,3 +81,59 @@ class SincronizacaoClienteTests(TestCase):
 
         self.assertEqual(pf.tipo_pessoa.tipo_pessoa, 'Pessoa Física')
         self.assertEqual(pj.tipo_pessoa.tipo_pessoa, 'Pessoa Jurídica')
+
+    def test_cpf_com_zeros_a_mais_ou_a_menos_e_o_mesmo_cliente(self):
+        cliente = self._importar(cpf_cnpj='11144477735', tipo_pessoa='Física')
+        for forma in ('00011144477735', '111.444.777-35', '011144477735'):
+            self.assertEqual(self._importar(cpf_cnpj=forma, tipo_pessoa='Física').id, cliente.id)
+        # CPF que começa com zero e perdeu o zero no Excel
+        zero = self._importar(cpf_cnpj='00000000272', tipo_pessoa='')
+        self.assertEqual(self._importar(cpf_cnpj='272').id, zero.id)
+        self.assertEqual(Cliente.objects.count(), 2)
+
+    def test_cadastro_antigo_gravado_com_zeros_a_mais_e_reaproveitado(self):
+        antigo = Cliente.objects.create(cpf_cnpj='00011144477735', nome='MARIA',
+                                        tipo_pessoa=TipoPessoa.objects.get(tipo_pessoa='Pessoa Física'))
+        cliente = self._importar(cpf_cnpj='11144477735')
+        self.assertEqual(cliente.id, antigo.id)
+        self.assertEqual(cliente.cpf_cnpj, '11144477735')
+
+    def test_cnpj_que_comeca_com_zeros_nao_vira_cpf(self):
+        pj = self._importar(cpf_cnpj='00000000000191', nome='BANCO', tipo_pessoa='Jurídica')
+        self.assertEqual(pj.cpf_cnpj, '00000000000191')
+
+    def test_endereco_do_cpf_atualiza_e_vazio_nao_apaga(self):
+        casa = {'cep': '29160-750', 'logradouro': 'RUA A', 'numero': '10', 'complemento': 'AP 1', 'uf': 'ES'}
+        cliente = self._importar(cpf_cnpj='11144477735', endereco=casa)
+        self._importar(cpf_cnpj='11144477735', endereco={'cep': '', 'logradouro': '', 'numero': '12'})
+        cliente.refresh_from_db()
+        self.assertEqual((cliente.logradouro, cliente.numero, cliente.complemento), ('RUA A', '12', 'AP 1'))
+        # mudou de casa: o complemento antigo não vale mais
+        self._importar(cpf_cnpj='11144477735', endereco={'cep': '29015-500', 'logradouro': 'RUA B', 'numero': '5'})
+        cliente.refresh_from_db()
+        self.assertEqual((cliente.logradouro, cliente.numero, cliente.complemento), ('RUA B', '5', ''))
+
+    def test_receita_atualiza_cnpj_sem_mexer_no_contato(self):
+        cliente = self._importar(cpf_cnpj='11222333000181', nome='NOME VELHO',
+                                 endereco={'cep': '29000-000', 'logradouro': 'RUA VELHA', 'numero': '1'})
+        consulta = ConsultaCnpj(cnpj='11222333000181', razao_social='RAZAO NOVA', situacao='ATIVA', cep='29100-000',
+                                logradouro='RUA NOVA', numero='2', cidade='VITORIA', uf='ES')
+        self.assertEqual(atualizar_cliente_da_receita(consulta), 'atualizado')
+        cliente.refresh_from_db()
+        self.assertEqual((cliente.nome, cliente.logradouro, cliente.numero), ('RAZAO NOVA', 'RUA NOVA', '2'))
+        self.assertEqual((cliente.email, cliente.celular), ('maria@antigo.com', '27999990000'))
+        self.assertEqual(atualizar_cliente_da_receita(consulta), 'sem_mudanca')
+        self.assertEqual(Cliente.objects.count(), 1)
+
+    def test_unificar_clientes_junta_sem_perder_registro(self):
+        pf = TipoPessoa.objects.get(tipo_pessoa='Pessoa Física')
+        velho = Cliente.objects.create(cpf_cnpj='11144477735', nome='MARIA', celular='27999990000', tipo_pessoa=pf, observacoes='obs')
+        novo = Cliente.objects.create(cpf_cnpj='00011144477735', nome='MARIA S', email='n@x.com', tipo_pessoa=pf)
+        reg = RegistroProducao.objects.create(cliente_cadastro=novo, cpf_cnpj='00011144477735')
+        call_command('unificar_clientes', simular=True, stdout=StringIO())
+        self.assertEqual(Cliente.objects.count(), 2)
+        call_command('unificar_clientes', stdout=StringIO())
+        velho.refresh_from_db(); reg.refresh_from_db()
+        self.assertEqual(Cliente.objects.count(), 1)
+        self.assertEqual((velho.nome, velho.celular, velho.email, velho.observacoes), ('MARIA S', '27999990000', 'n@x.com', 'obs'))
+        self.assertEqual((reg.cliente_cadastro_id, reg.cpf_cnpj), (velho.id, '11144477735'))

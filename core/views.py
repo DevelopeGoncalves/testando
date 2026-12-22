@@ -2042,8 +2042,9 @@ def producao_lista_fase(request, agrupamento_id, fase):
         elif acao == 'validar':
             ids_duplicados = _ids_duplicados_no_lote('IMPORTADOS', agrupamento)
             if ids_duplicados:
-                ids_str = ','.join(str(i) for i in ids_duplicados)
-                return redirect(f"{reverse('producao_lista_fase', args=[agrupamento.id, 'importados'])}?duplicados={ids_str}&bloqueio=validar")
+                # So a quantidade vai na URL (a tela recalcula quais sao): com milhares de IDs a URL
+                # passava do limite do Django ("Unsafe redirect exceeding 16384 characters").
+                return redirect(f"{reverse('producao_lista_fase', args=[agrupamento.id, 'importados'])}?duplicados={len(ids_duplicados)}&bloqueio=validar")
 
             atualizados = RegistroProducao.objects.filter(
                 agrupamento=agrupamento, fase__iexact='IMPORTADOS'
@@ -2131,9 +2132,9 @@ def producao_lista_fase(request, agrupamento_id, fase):
             if ids_incompletos or ids_duplicados:
                 partes = []
                 if ids_incompletos:
-                    partes.append('sem_seguradora=' + ','.join(str(i) for i in ids_incompletos))
+                    partes.append(f'incompletos={len(ids_incompletos)}')
                 if ids_duplicados:
-                    partes.append('duplicados=' + ','.join(str(i) for i in ids_duplicados))
+                    partes.append(f'duplicados={len(ids_duplicados)}')
                 partes.append('bloqueio=emitir')
                 return redirect(f"{reverse('producao_lista_fase', args=[agrupamento.id, 'pendentes'])}?{'&'.join(partes)}")
 
@@ -2198,10 +2199,6 @@ def producao_lista_fase(request, agrupamento_id, fase):
         ids_sem_seguradora = set(r.id for r in registros if _faltam_campos_emissao(r))
     else:
         ids_sem_seguradora = set()
-
-    ids_duplicados_str = request.GET.get('duplicados', '')
-    if ids_duplicados_str:
-        ids_duplicados |= {int(i) for i in ids_duplicados_str.split(',') if i.strip().isdigit()}
 
     context = {
         'agrupamento': agrupamento,

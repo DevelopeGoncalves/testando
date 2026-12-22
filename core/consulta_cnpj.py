@@ -155,7 +155,7 @@ def mapear_dados(dados):
     socios = dados.get('qsa') or []
     resp = socios[0] if socios else {}
     return {
-        'nome': _texto(dados.get('razao_social'), 60),
+        'nome': _texto(dados.get('razao_social'), 150),
         'nome_fantasia': _texto(dados.get('nome_fantasia'), 60),
         'data_abertura': _texto(dados.get('data_inicio_atividade'), 10),
         'porte': _porte(dados),

@@ -236,6 +236,7 @@
         if (area === 'seguradoras' && document.getElementById('area-seguradoras')) { document.getElementById('menu-inicial').style.display = 'none'; mostrarArea('area-seguradoras'); }
     })();
     var token = '', nomeArq = '', salvos = {};
+    var CAMPOS_ENDERECO = [{% for c in campos_endereco %}'{{ c }}'{% if not forloop.last %},{% endif %}{% endfor %}];
     var CAMPOS = [{% for c in campos %}'{{ c.nome }}'{% if not forloop.last %},{% endif %}{% endfor %}];
     function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
     function msg(t, cls) { var e = document.getElementById('msgCons'); if (e) { e.className = 'small mt-2 ' + (cls || 'text-muted'); e.textContent = t || ''; } }
@@ -259,7 +260,7 @@
             var sel = document.getElementById('map_' + campo); sel.innerHTML = '<option value="">- não importar -</option>';
             d.colunas.forEach(function (c) { var o = document.createElement('option'); o.value = c.nome; o.textContent = c.nome; o.dataset.ex = c.exemplos.join(' | '); sel.appendChild(o); });
             var s = salvos[campo] || {}; var alvo = s.col;
-            if (!alvo) { var n = norm(campo.replace('_', '')); d.colunas.forEach(function (c) { if (!alvo && norm(c.nome) === n) alvo = c.nome; }); }
+            if (!alvo && CAMPOS_ENDERECO.indexOf(campo) === -1) { var n = norm(campo.replace('_', '')); d.colunas.forEach(function (c) { if (!alvo && norm(c.nome) === n) alvo = c.nome; }); }
             if (alvo) sel.value = alvo; if (sel.value !== (alvo || '')) sel.value = '';
             var fx = document.getElementById('fixo_' + campo); fx.value = s.fixo || '';   // (no select, valor que não existe mais na base vira "Branco")
             mostrarEx(campo);
@@ -303,7 +304,9 @@
                 btn.disabled = false; var el = document.getElementById('resultado');
                 if (!d.ok) { el.innerHTML = '<div class="alert alert-danger mb-0">' + esc(d.erro || 'Não foi possível importar.') + '</div>'; return; }
                 var h = '<div class="alert alert-success"><strong>' + d.importados + ' registro(s) importado(s)</strong> para a aba IMPORTADOS.<br>' +
-                        d.clientes_ligados + ' ligado(s) ao cadastro de Clientes (criados ou atualizados pelo CPF/CNPJ).' +
+                        d.clientes_ligados + ' ligado(s) ao cadastro de Clientes (criados ou atualizados pelo CPF/CNPJ, sem duplicar).' +
+                        (d.cnpjs_na_fila ? '<br>' + d.cnpjs_na_fila + ' CNPJ(s) sendo atualizados pela Receita em segundo plano.' : '') +
+                        (d.sem_cpf_cnpj ? '<br><strong>' + d.sem_cpf_cnpj + ' registro(s) sem CPF/CNPJ</strong> na planilha: entraram sem cliente ligado.' : '') +
                         (d.duplicados ? '<br>' + d.duplicados + ' repetido(s) ignorado(s).' : '') + (d.sem_documento ? '<br>' + d.sem_documento + ' linha(s) sem documento ignorada(s).' : '') + '</div>';
                 var nomes = { seguradora: 'Seguradora', grupo_ramo: 'Grupo/Ramo', tipo_documento: 'Tipo documento' };
                 Object.keys(d.nao_achou || {}).forEach(function (k) { h += '<div class="alert alert-warning py-2 mb-2"><strong>' + nomes[k] + ' não encontrado(a) na base</strong> (esses registros ficaram sem ' + nomes[k] + ', complete na ficha): ' + d.nao_achou[k].map(esc).join(', ') + '</div>'; });

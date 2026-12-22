@@ -16,10 +16,12 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
+from validate_docbr import CNPJ
 
 from .auditoria import registrar_auditoria_backend
-from .clientes_sync import dados_do_cliente, sincronizar_cliente
-from .models import (Agrupamento, CompatibilidadeSeguradoraConsorcio, ParametrizacaoConsorcio, Produto, Ramo,
+from . import consulta_cnpj_fila
+from .clientes_sync import dados_do_cliente, documento_canonico, sincronizar_cliente
+from .models import (Agrupamento, Cliente, CompatibilidadeSeguradoraConsorcio, ParametrizacaoConsorcio, Produto, Ramo,
                      RegistroProducao, Seguradora, TipoDocumento)
 from .views import _nivel_formulario, _texto_comparavel, ler_excel_robusto
 
@@ -35,8 +37,18 @@ CAMPOS_CONSORCIO = [
     {'nome': 'celular', 'label': 'Celular'},
     {'nome': 'telefone', 'label': 'Telefone'},
     {'nome': 'email', 'label': 'E-mail'},
+    {'nome': 'cep', 'label': 'CEP do cliente'},
+    {'nome': 'logradouro', 'label': 'Endereço do cliente (rua)'},
+    {'nome': 'numero', 'label': 'Número'},
+    {'nome': 'complemento', 'label': 'Complemento'},
+    {'nome': 'bairro', 'label': 'Bairro'},
+    {'nome': 'cidade', 'label': 'Cidade'},
+    {'nome': 'uf', 'label': 'UF'},
     {'nome': 'observacoes', 'label': 'Observações'},
 ]
+# Vão só para o card Clientes. A tela não sugere coluna para eles, porque "Cidade" ou "UF" da planilha
+# pode ser da agência/revenda: quem importa escolhe.
+CAMPOS_ENDERECO_CLIENTE = ['cep', 'logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf']
 EXTENSOES = ('.xlsx', '.xls', '.csv')
 TAMANHO_MAX = 60 * 1024 * 1024
 
@@ -177,6 +189,7 @@ def producao_consorcio_import(request):
     return render(request, 'core/producao/processamentos/importacao_consorcio.html', {
         'agrupamento': ag,
         'campos': CAMPOS_CONSORCIO,
+        'campos_endereco': CAMPOS_ENDERECO_CLIENTE,
         'parametros': _parametros_salvos(),
         'pode_importar': _nivel_proc(request.user) >= 2,
         'pode_fechar_mes': _nivel_formulario(request.user, ag) >= 3 if ag else False,
@@ -255,6 +268,18 @@ def consorcio_colunas(request):
                          'linhas': len(df), 'colunas': colunas, 'parametros': parametros, 'aviso': aviso})
 
 
+def _endereco(valor, row):
+    """Endereço do cliente na linha da planilha, já no formato do card Clientes."""
+    e = {campo: valor(row, campo) for campo in CAMPOS_ENDERECO_CLIENTE}
+    cep = _so_digitos(e['cep'])
+    cep = cep.zfill(8) if 7 <= len(cep) <= 8 else ''
+    e['cep'] = f'{cep[:5]}-{cep[5:]}' if cep else ''
+    e['uf'] = e['uf'].upper()
+    if e['uf'] not in dict(Cliente.UF_CHOICES):
+        e['uf'] = ''
+    return e
+
+
 def _so_digitos(v):
     return re.sub(r'\D', '', str(v or ''))
 
@@ -308,7 +333,8 @@ def consorcio_importar(request):
         v = str(row[m['col']]).strip() if m['col'] else ''
         return v or m['fixo']
 
-    total = {'importados': 0, 'duplicados': 0, 'sem_documento': 0, 'linhas_vazias': 0}
+    total = {'importados': 0, 'duplicados': 0, 'sem_documento': 0, 'sem_cpf_cnpj': 0, 'linhas_vazias': 0}
+    cnpjs = set()
     nao_achou = {'seguradora': set(), 'grupo_ramo': set(), 'tipo_documento': set()}
     clientes_ligados = 0
     with transaction.atomic():
@@ -330,22 +356,28 @@ def consorcio_importar(request):
             if td_txt and not td: nao_achou['tipo_documento'].add(td_txt)
 
             tipo_txt = valor(row, 'tipo_pessoa')
-            digitos = _so_digitos(valor(row, 'cpf_cnpj'))
-            juridica = ('JURID' in tipo_txt.upper() or tipo_txt.upper().startswith('PJ')) if tipo_txt else len(digitos) > 11
+            # A planilha traz CPF com zeros a mais ("00011702650731"): vira sempre 11 (CPF) ou 14 (CNPJ)
+            # dígitos, para achar o cliente que já existe em vez de criar outro.
+            digitos = documento_canonico(valor(row, 'cpf_cnpj'), tipo_txt)
             if digitos:
-                digitos = digitos.zfill(14 if juridica else 11)
-            if not tipo_txt and digitos:
-                tipo_txt = 'Pessoa Jurídica' if len(digitos) > 11 else 'Pessoa Física'
+                tipo_txt = 'Pessoa Jurídica' if len(digitos) == 14 else 'Pessoa Física'
+            else:
+                total['sem_cpf_cnpj'] += 1
+            if len(digitos) == 14 and CNPJ().validate(digitos):
+                cnpjs.add(digitos)
 
             nome = valor(row, 'cliente')
+            celular, telefone = _so_digitos(valor(row, 'celular')), _so_digitos(valor(row, 'telefone'))
+            if len(telefone) == 11 and not celular:       # 11 dígitos = celular com DDD (Telefone guarda 10)
+                celular, telefone = telefone, ''
             cliente_obj = sincronizar_cliente(
                 cpf_cnpj=digitos, nome=nome, nome_social=valor(row, 'nome_social'),
-                celular=valor(row, 'celular'), telefone=valor(row, 'telefone'),
-                email=valor(row, 'email'), tipo_pessoa=tipo_txt)
+                celular=celular, telefone=telefone, email=valor(row, 'email'), tipo_pessoa=tipo_txt,
+                endereco=_endereco(valor, row), receita_manda_no_nome=True)
             dados_cliente = {
                 'tipo_pessoa': tipo_txt[:50], 'cpf_cnpj': digitos[:50], 'cliente': nome[:200],
-                'nome_social': valor(row, 'nome_social')[:200], 'celular': _so_digitos(valor(row, 'celular'))[:50],
-                'telefone': _so_digitos(valor(row, 'telefone'))[:50], 'email': valor(row, 'email')[:150],
+                'nome_social': valor(row, 'nome_social')[:200], 'celular': celular[:50],
+                'telefone': telefone[:50], 'email': valor(row, 'email')[:150],
             }
             if cliente_obj:
                 dados_cliente.update(dados_do_cliente(cliente_obj))
@@ -365,6 +397,9 @@ def consorcio_importar(request):
         os.remove(caminho)
     except OSError:
         pass
+    # CNPJ: o card Clientes é atualizado direto da Receita, em segundo plano (respeita o limite da API)
+    cnpjs_na_fila = consulta_cnpj_fila.enfileirar(
+        cnpjs, 'Consórcio - ' + request.POST.get('arquivo', ''), request.user) if cnpjs else 0
     registrar_auditoria_backend(usuario=request.user, acao="Importou", detalhe=f"Consórcio ({total['importados']} registos)")
-    return JsonResponse({'ok': True, **total, 'clientes_ligados': clientes_ligados,
+    return JsonResponse({'ok': True, **total, 'clientes_ligados': clientes_ligados, 'cnpjs_na_fila': cnpjs_na_fila,
                          'nao_achou': {k: sorted(v)[:15] for k, v in nao_achou.items() if v}})

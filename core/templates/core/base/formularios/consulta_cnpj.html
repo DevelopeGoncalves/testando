@@ -111,13 +111,13 @@
         var msg = ids.length
             ? 'Enviar os ' + ids.length + ' CNPJ(s) selecionado(s) para o card Clientes?'
             : 'Enviar para o card Clientes todos os dados já consultados que ainda não foram enviados?';
-        confirmarElegante(msg + ' CNPJ novo vira cliente (Pessoa Jurídica); quem já é cliente só tem os campos vazios preenchidos, nada que já está cadastrado é trocado.', function () {
+        confirmarElegante(msg + ' CNPJ novo vira cliente (Pessoa Jurídica); quem já é cliente é atualizado com a razão social, a situação e o endereço da Receita, sem duplicar. Celular, telefone e e-mail não mudam.', function () {
             var btn = document.getElementById('btn-enviar-clientes'); btn.disabled = true;
             var corpo = new URLSearchParams(); if (ids.length) corpo.append('ids', ids.join(','));
             fetch("{% url 'consulta_cnpj_transferir' %}", { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}', 'Content-Type': 'application/x-www-form-urlencoded' }, body: corpo.toString() })
                 .then(function (r) { return r.json(); }).then(function (d) {
                     if (!d.ok) { btn.disabled = false; avisoElegante(d.erro || 'Não foi possível enviar.', 'Enviar para Clientes'); return; }
-                    avisoElegante(d.criados + ' cliente(s) novo(s) cadastrado(s).\n' + d.atualizados + ' cliente(s) já existente(s) tiveram campos vazios preenchidos.\n' + d.sem_mudanca + ' já estavam completos.' +
+                    avisoElegante(d.criados + ' cliente(s) novo(s) cadastrado(s).\n' + d.atualizados + ' cliente(s) já existente(s) atualizado(s) com os dados da Receita.\n' + d.sem_mudanca + ' já estavam atualizados.' +
                         (d.nao_consultados ? '\n' + d.nao_consultados + ' selecionado(s) ainda não consultado(s) (ficaram de fora).' : '') + (d.erros ? '\n' + d.erros + ' com erro.' : ''), 'Enviado para Clientes');
                     btn.setAttribute('data-pendentes', ids.length ? Math.max(0, (parseInt(btn.getAttribute('data-pendentes'), 10) || 0) - ids.length) : 0);
                     atualizarBotaoEnviar();

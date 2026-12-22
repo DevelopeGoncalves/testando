@@ -1075,11 +1075,10 @@ function configurarSubmissaoEdicao() {
 
     function avisarDuplicadosDaUrl() {
         const params = new URLSearchParams(window.location.search);
-        const duplicados = params.get('duplicados');
+        const qtd = parseInt(params.get('duplicados'), 10) || 0;
         const bloqueio = params.get('bloqueio');
-        if (!duplicados) return;
+        if (!qtd) return;
 
-        const qtd = duplicados.split(',').filter(Boolean).length;
         let mensagem = '';
         if (bloqueio === 'validar') {
             mensagem = `Existem ${qtd} registo(s) duplicado(s) em Importados. Apague ou edite os registos destacados em vermelho antes de validar.`;
@@ -1091,14 +1090,13 @@ function configurarSubmissaoEdicao() {
 
     function avisarSemSeguradoraDaUrl() {
         const params = new URLSearchParams(window.location.search);
-        const semSeguradora = params.get('sem_seguradora');
-        if (!semSeguradora) return;
+        const qtd = parseInt(params.get('incompletos'), 10) || 0;
+        if (!qtd) return;
 
-        const qtd = semSeguradora.split(',').filter(Boolean).length;
         avisoElegante(
             `${qtd} registo(s) ficaram em Pendentes (destacados em amarelo) por faltar ` +
-            `campo obrigatório: Seguradora, Grupo/Ramo, Tipo Documento, Documento ou ` +
-            `Matrícula do Colaborador. Preencha esses campos e envie para Emitidos de novo.`,
+            `campo obrigatório: Seguradora, Grupo/Ramo, Tipo Documento ou Documento. ` +
+            `Preencha esses campos e envie para Emitidos de novo.`,
             'Campos obrigatórios em falta'
         );
     }

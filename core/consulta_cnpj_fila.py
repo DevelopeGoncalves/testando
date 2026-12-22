@@ -7,6 +7,7 @@ mais e continua, até processar tudo. Se o sistema for reiniciado, o que ficou n
 
 Rodar também como processo próprio (recomendado em servidor):  python manage.py consultar_cnpj_fila
 """
+import logging
 import threading
 import time
 from datetime import timedelta
@@ -17,13 +18,15 @@ from django.utils import timezone
 
 from .consulta_cnpj import (ConsultaCnpjErro, ConsultaCnpjLimite, ConsultaCnpjNaoEncontrado,
                             consultar_dados_base)
-from .models import ConsultaCnpj
+from .clientes_sync import atualizar_cliente_da_receita
+from .models import ConsultaCnpj, LoteConsultaCnpj
 
 PAUSA_ENTRE_CONSULTAS = getattr(settings, 'CONSULTA_CNPJ_PAUSA', 1.2)       # segundos
 ESPERA_LIMITE_INICIAL = getattr(settings, 'CONSULTA_CNPJ_ESPERA_LIMITE', 30)  # segundos (dobra a cada 429)
 ESPERA_LIMITE_MAXIMA = 900
 MAX_TENTATIVAS = 5
 
+logger = logging.getLogger(__name__)
 _trava = threading.Lock()
 _thread = None
 
@@ -93,7 +96,45 @@ def processar_um(item):
         item.transferido_em = None   # dados novos: precisam ser enviados para Clientes de novo
     item.consultado_em = timezone.now()
     item.save()
+    if item.status == ConsultaCnpj.OK:
+        # Quem já está no card Clientes é atualizado na hora com os dados da Receita. Quem ainda não é
+        # cliente continua esperando o botão "Enviar para Clientes".
+        try:
+            if atualizar_cliente_da_receita(item, criar=False):
+                item.transferido_em = timezone.now()
+                item.save(update_fields=['transferido_em'])
+        except Exception:
+            logger.exception('Não foi possível atualizar o cliente do CNPJ %s', item.cnpj)
     return 'ok'
+
+
+def enfileirar(cnpjs, arquivo, usuario=None):
+    """Coloca na fila os CNPJs de uma importação, para o card Clientes ser atualizado pela Receita.
+    CNPJ consultado nas últimas 24 horas não é consultado de novo (a API gratuita tem limite).
+    Devolve quantos entraram na fila."""
+    cnpjs = sorted(set(cnpjs))
+    existentes = {}
+    for i in range(0, len(cnpjs), 900):
+        for c in ConsultaCnpj.objects.filter(cnpj__in=cnpjs[i:i + 900]):
+            existentes[c.cnpj] = c
+    novos = [c for c in cnpjs if c not in existentes]
+    if novos:
+        lote = LoteConsultaCnpj.objects.create(
+            arquivo=arquivo[:200], coluna='CPF/CNPJ', usuario=usuario, total_linhas=len(cnpjs),
+            ja_existentes=len(existentes), enfileirados=len(novos))
+        ConsultaCnpj.objects.bulk_create([ConsultaCnpj(cnpj=c, lote=lote) for c in novos],
+                                         batch_size=500, ignore_conflicts=True)
+    recente = timezone.now() - timedelta(hours=24)
+    reconsultar = []
+    for c in existentes.values():
+        if c.status == ConsultaCnpj.OK and c.consultado_em and c.consultado_em > recente:
+            atualizar_cliente_da_receita(c, criar=False)     # dado ainda fresco: usa o que já temos
+        elif c.status not in (ConsultaCnpj.PENDENTE, ConsultaCnpj.PROCESSANDO):
+            reconsultar.append(c.id)
+    for i in range(0, len(reconsultar), 900):
+        ConsultaCnpj.objects.filter(id__in=reconsultar[i:i + 900]).update(status=ConsultaCnpj.PENDENTE, tentativas=0)
+    garantir_worker()
+    return len(novos) + len(reconsultar)
 
 
 def _laco(rodar_para_sempre=False):

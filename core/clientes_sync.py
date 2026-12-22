@@ -18,6 +18,7 @@
 #    ser outra pessoa (outro vinculo), nao atualiza o que ja existia.
 
 from django.db import IntegrityError, transaction
+from validate_docbr import CNPJ, CPF
 
 from .models import Cliente, RegistroProducao, TipoPessoa, Indicacao, IndicacaoRenovacao, IndicacaoEndosso
 from .odonto import _sem_acento
@@ -58,12 +59,73 @@ def variantes_documento(cpf_cnpj):
     return variantes
 
 
-def buscar_cliente(cpf_cnpj):
-    """Devolve o cliente ja cadastrado com aquele CPF/CNPJ (ou None)."""
-    variantes = variantes_documento(cpf_cnpj)
-    if not variantes:
+def documento_canonico(valor, tipo_pessoa=''):
+    """A forma única de um CPF (11 dígitos) ou CNPJ (14 dígitos), para nunca duplicar a mesma pessoa.
+
+    As planilhas trazem o mesmo CPF de vários jeitos: com máscara, sem o zero da frente ou com zeros
+    a mais ("00011702650731" é o CPF 11702650731). Decide pelo Tipo de Pessoa quando ele veio, confere
+    pelo dígito verificador e, se nada resolver, usa o tamanho do número."""
+    digitos = somente_digitos(valor)
+    significativos = digitos.lstrip('0')
+    if not significativos:
+        return ''
+    if len(significativos) > 14:
+        return significativos[:14]
+    if len(significativos) > 11:
+        return significativos.zfill(14)
+
+    cpf, cnpj = significativos.zfill(11), significativos.zfill(14)
+    cpf_ok, cnpj_ok = CPF().validate(cpf), CNPJ().validate(cnpj)
+    if cpf_ok != cnpj_ok:
+        return cpf if cpf_ok else cnpj
+    texto = _sem_acento(tipo_pessoa)
+    if texto:
+        return cnpj if texto.startswith('PJ') or 'JURID' in texto else cpf
+    return cpf if len(digitos) <= 11 else cnpj
+
+
+def buscar_cliente(cpf_cnpj, tipo_pessoa=''):
+    """Devolve o cliente ja cadastrado com aquele CPF/CNPJ (ou None).
+
+    Procura primeiro pela forma certa do numero; depois pelas formas em que cadastros antigos podem
+    ter ficado gravados (sem os zeros da frente, ou CPF com zeros a mais)."""
+    documento = documento_canonico(cpf_cnpj, tipo_pessoa)
+    if not documento:
         return None
-    return Cliente.objects.filter(cpf_cnpj__in=variantes).first()
+    cliente = Cliente.objects.filter(cpf_cnpj__in=variantes_documento(documento)).order_by('id').first()
+    if cliente:
+        return cliente
+    outras = {somente_digitos(cpf_cnpj)[:14], documento.lstrip('0')}
+    if len(documento) == 11:
+        outras |= {documento.zfill(n) for n in (12, 13, 14)}
+    outras.discard(documento)
+    # "000" + CPF tambem poderia ser o CNPJ de uma empresa: cadastro de Pessoa Juridica nao serve aqui
+    candidatos = Cliente.objects.filter(cpf_cnpj__in=outras).select_related('tipo_pessoa').order_by('id')
+    for c in candidatos:
+        if documento_canonico(c.cpf_cnpj, c.tipo_pessoa.tipo_pessoa if c.tipo_pessoa else '') == documento:
+            return c
+    return None
+
+
+CAMPOS_ENDERECO = (('cep', 9), ('logradouro', 100), ('numero', 10), ('complemento', 60),
+                   ('bairro', 60), ('cidade', 60), ('uf', 2))
+
+
+def _aplicar_endereco(cliente, endereco, so_vazios=False):
+    """Atualiza o endereco do cliente e devolve os campos que mudaram. Campo vazio nao apaga o que ja
+    existe, a nao ser quando a pessoa mudou de endereco (outro CEP e outra rua): ai o numero e o
+    complemento antigos nao valem mais."""
+    novo = {campo: cortar(endereco.get(campo), limite) for campo, limite in CAMPOS_ENDERECO}
+    mudou = (not so_vazios and novo['cep'] and novo['logradouro'] and cliente.cep
+             and somente_digitos(novo['cep']) != somente_digitos(cliente.cep))
+    alterados = []
+    for campo, valor in novo.items():
+        atual = getattr(cliente, campo) or ''
+        if valor == atual or (not valor and not mudou) or (so_vazios and atual):
+            continue
+        setattr(cliente, campo, valor)
+        alterados.append(campo)
+    return alterados
 
 
 def tipo_pessoa_cliente(cpf_cnpj_digitos, tipo_pessoa_texto=''):
@@ -81,7 +143,7 @@ def tipo_pessoa_cliente(cpf_cnpj_digitos, tipo_pessoa_texto=''):
 
 
 def sincronizar_cliente(cpf_cnpj, nome, nome_social='', celular='', telefone='',
-                        email='', tipo_pessoa=''):
+                        email='', tipo_pessoa='', endereco=None, receita_manda_no_nome=False):
     """Acha o cliente pelo CPF/CNPJ, atualiza o que mudou e devolve o cadastro.
 
     - Sem CPF/CNPJ na linha da planilha nao ha como identificar a pessoa: None.
@@ -90,37 +152,47 @@ def sincronizar_cliente(cpf_cnpj, nome, nome_social='', celular='', telefone='',
       vieram preenchidos e estao diferentes (nome, nome social, celular,
       telefone, e-mail). Campo que veio vazio na planilha nao apaga o que ja
       estava no cadastro.
+    - `endereco` (opcional, dict com cep/logradouro/numero/...): no CPF vale o
+      que veio agora; no CNPJ quem manda e a Receita, entao so preenche vazio.
+    - `receita_manda_no_nome`: CNPJ ja confirmado na Receita mantem a razao
+      social de la, em vez do nome que veio na planilha.
     """
-    documento = somente_digitos(cpf_cnpj)[:14]
+    documento = documento_canonico(cpf_cnpj, tipo_pessoa)
     if not documento:
         return None
 
     novos = {
-        'nome': cortar(nome, 60),
+        'nome': cortar(nome, 150),
         'nome_social': cortar(nome_social, 60),
         'celular': somente_digitos(celular)[:11],
         'telefone': somente_digitos(telefone)[:10],
         'email': cortar(email, 80),
     }
 
-    cliente = buscar_cliente(documento)
+    cliente = buscar_cliente(cpf_cnpj, tipo_pessoa)
 
     if cliente is None:
+        novo = Cliente(
+            cpf_cnpj=documento,
+            tipo_pessoa=tipo_pessoa_cliente(documento, tipo_pessoa),
+            **{**novos, 'nome': novos['nome'] or documento},
+        )
+        _aplicar_endereco(novo, endereco or {})
         try:
             with transaction.atomic():
-                return Cliente.objects.create(
-                    cpf_cnpj=documento,
-                    tipo_pessoa=tipo_pessoa_cliente(documento, tipo_pessoa),
-                    **{**novos, 'nome': novos['nome'] or documento},
-                )
+                novo.save()
+                return novo
         except IntegrityError:
             # Outra linha da mesma planilha acabou de cadastrar esse CPF/CNPJ
-            cliente = buscar_cliente(documento)
+            cliente = buscar_cliente(cpf_cnpj, tipo_pessoa)
             if cliente is None:
                 return None
 
     # Ja existia: atualiza so o que veio preenchido e esta diferente
-    alterados = []
+    cnpj = len(documento) == 14
+    if receita_manda_no_nome and cnpj and cliente.situacao_cadastral:
+        novos.pop('nome')
+    alterados = _aplicar_endereco(cliente, endereco or {}, so_vazios=cnpj)
     for campo, valor in novos.items():
         if valor and valor != (getattr(cliente, campo) or ''):
             setattr(cliente, campo, valor)
@@ -144,6 +216,47 @@ def sincronizar_cliente(cpf_cnpj, nome, nome_social='', celular='', telefone='',
         cliente.save(update_fields=alterados)
 
     return cliente
+
+
+def atualizar_cliente_da_receita(consulta, criar=True):
+    """Leva para o card Clientes o que a Receita informou de um CNPJ (`ConsultaCnpj`).
+
+    Nunca duplica: acha o cliente pelo CNPJ. Quem ja e cliente recebe razao social, nome fantasia,
+    situacao e endereco ATUAIS da Receita; celular, telefone, e-mail e observacoes nao sao tocados e o
+    que a Receita nao informou nao apaga nada. Devolve 'criado', 'atualizado', 'sem_mudanca' ou None
+    (nao e cliente e `criar` e False)."""
+    endereco = {campo: getattr(consulta, campo) for campo, _ in CAMPOS_ENDERECO}
+    # Rua deduzida so pelo CEP (sem numero) nao e o endereco oficial: so preenche o que esta vazio
+    completo = bool(consulta.logradouro and consulta.numero)
+    oficiais = {
+        'nome': cortar(consulta.razao_social, 150),
+        'nome_fantasia': cortar(consulta.nome_fantasia, 60),
+        'situacao_cadastral': cortar(consulta.situacao, 40),
+    }
+    cliente = buscar_cliente(consulta.cnpj, 'Pessoa Jurídica')
+    if cliente is None:
+        if not criar:
+            return None
+        cliente = Cliente(cpf_cnpj=consulta.cnpj, tipo_pessoa=tipo_pessoa_cliente(consulta.cnpj, 'Jurídica'),
+                          **{**oficiais, 'nome': oficiais['nome'] or consulta.cnpj})
+        _aplicar_endereco(cliente, endereco)
+        cliente.save()
+        return 'criado'
+
+    alterados = _aplicar_endereco(cliente, endereco, so_vazios=not completo)
+    for campo, valor in oficiais.items():
+        if valor and valor != (getattr(cliente, campo) or ''):
+            setattr(cliente, campo, valor)
+            alterados.append(campo)
+    if cliente.tipo_pessoa_id is None:
+        tp = tipo_pessoa_cliente(consulta.cnpj, 'Jurídica')
+        if tp:
+            cliente.tipo_pessoa = tp
+            alterados.append('tipo_pessoa')
+    if not alterados:
+        return 'sem_mudanca'
+    cliente.save(update_fields=alterados)
+    return 'atualizado'
 
 
 def dados_do_cliente(cliente):

@@ -104,12 +104,12 @@
             .then(function (r) { return r.json(); }).then(function (d) { if (d.ok) { avisoElegante(d.qtd + ' CNPJ(s) voltaram para a fila.', 'Reprocessar'); atualizar(); } });
     }
     function transferir(lote) {
-        confirmarElegante('Enviar os dados consultados deste lote para o cadastro de Clientes? CNPJ novo vira cliente (Pessoa Jurídica); quem já é cliente só tem os campos vazios preenchidos, nada que já está cadastrado é trocado.', function () {
+        confirmarElegante('Enviar os dados consultados deste lote para o cadastro de Clientes? CNPJ novo vira cliente (Pessoa Jurídica); quem já é cliente é atualizado com a razão social, a situação e o endereço da Receita, sem duplicar. Celular, telefone e e-mail não mudam.', function () {
             var f = new FormData(); f.append('lote', lote);
             fetch("{% url 'consulta_cnpj_transferir' %}", { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' }, body: f })
                 .then(function (r) { return r.json(); }).then(function (d) {
                     if (!d.ok) { avisoElegante(d.erro || 'Não foi possível enviar.', 'Enviar para Clientes'); return; }
-                    avisoElegante(d.criados + ' cliente(s) novo(s) cadastrado(s).\n' + d.atualizados + ' cliente(s) já existente(s) tiveram campos vazios preenchidos.\n' + d.sem_mudanca + ' já estavam completos.' + (d.erros ? '\n' + d.erros + ' com erro.' : ''), 'Enviado para Clientes');
+                    avisoElegante(d.criados + ' cliente(s) novo(s) cadastrado(s).\n' + d.atualizados + ' cliente(s) já existente(s) atualizado(s) com os dados da Receita.\n' + d.sem_mudanca + ' já estavam atualizados.' + (d.erros ? '\n' + d.erros + ' com erro.' : ''), 'Enviado para Clientes');
                     atualizar();
                 }).catch(function () { avisoElegante('Falha de conexão.', 'Enviar para Clientes'); });
         });

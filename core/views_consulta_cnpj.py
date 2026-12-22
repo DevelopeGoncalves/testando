@@ -18,8 +18,8 @@ from django.views.decorators.http import require_POST
 from validate_docbr import CNPJ
 
 from . import consulta_cnpj_fila
-from .clientes_sync import buscar_cliente, tipo_pessoa_cliente
-from .models import Cliente, ConsultaCnpj, LoteConsultaCnpj
+from .clientes_sync import atualizar_cliente_da_receita
+from .models import ConsultaCnpj, LoteConsultaCnpj
 
 EXTENSOES = ('.xlsx', '.xls', '.csv')
 TAMANHO_MAX = 60 * 1024 * 1024
@@ -263,52 +263,18 @@ def consulta_cnpj_reprocessar(request):
 
 
 # ---------------------------------------------------------------- Enviar para o card Clientes
-CAMPOS_ENDERECO = (('nome_fantasia', 60), ('logradouro', 100), ('numero', 10), ('complemento', 60),
-                   ('bairro', 60), ('cep', 9), ('cidade', 60), ('uf', 2))
-
-
 def transferir_para_clientes(consultas):
-    """Leva os dados consultados para o cadastro de Clientes (CNPJ e CPF ficam na mesma coluna).
-
-    - CNPJ que ainda não é cliente: cadastra como Pessoa Jurídica.
-    - CNPJ que já é cliente: SÓ preenche o que estiver vazio (nome, celular, e-mail, observações e
-      qualquer endereço já digitado nunca são trocados). A situação cadastral é sempre atualizada,
-      pois é dado da Receita e não digitado pela equipe.
-    Devolve os totais."""
+    """Leva os dados consultados para o cadastro de Clientes (regras em `atualizar_cliente_da_receita`:
+    CNPJ novo vira cliente; quem já é cliente é atualizado com a Receita, sem duplicar)."""
     total = {'criados': 0, 'atualizados': 0, 'sem_mudanca': 0, 'erros': 0}
+    chave = {'criado': 'criados', 'atualizado': 'atualizados', 'sem_mudanca': 'sem_mudanca'}
     for c in consultas.iterator(chunk_size=500):
         try:
             with transaction.atomic():
-                novos = {campo: (getattr(c, campo) or '')[:lim] for campo, lim in CAMPOS_ENDERECO}
-                cliente = buscar_cliente(c.cnpj)
-                if cliente is None:
-                    Cliente.objects.create(cpf_cnpj=c.cnpj, tipo_pessoa=tipo_pessoa_cliente(c.cnpj, 'Jurídica'),
-                                           nome=(c.razao_social or c.cnpj)[:150], situacao_cadastral=c.situacao[:40], **novos)
-                    total['criados'] += 1
-                else:
-                    alterados = []
-                    for campo, valor in novos.items():
-                        if valor and not getattr(cliente, campo):
-                            setattr(cliente, campo, valor)
-                            alterados.append(campo)
-                    if c.razao_social and not cliente.nome:
-                        cliente.nome = c.razao_social[:150]
-                        alterados.append('nome')
-                    if cliente.tipo_pessoa_id is None:
-                        tp = tipo_pessoa_cliente(c.cnpj, 'Jurídica')
-                        if tp:
-                            cliente.tipo_pessoa = tp
-                            alterados.append('tipo_pessoa')
-                    if c.situacao and c.situacao[:40] != cliente.situacao_cadastral:
-                        cliente.situacao_cadastral = c.situacao[:40]
-                        alterados.append('situacao_cadastral')
-                    if alterados:
-                        cliente.save(update_fields=alterados)
-                        total['atualizados'] += 1
-                    else:
-                        total['sem_mudanca'] += 1
+                resultado = atualizar_cliente_da_receita(c)
                 c.transferido_em = timezone.now()
                 c.save(update_fields=['transferido_em'])
+            total[chave[resultado]] += 1
         except IntegrityError:
             total['erros'] += 1
     return total
@@ -322,7 +288,7 @@ def consulta_cnpj_transferir(request):
         return JsonResponse({'ok': False, 'erro': 'Você precisa de permissão de edição em Consulta CNPJ (Processamentos) e em Clientes.'}, status=403)
     ids = [int(x) for x in request.POST.get('ids', '').split(',') if x.strip().isdigit()]
     if ids:
-        # Selecionados na tela: envia exatamente esses (só os já consultados; reenviar é seguro, só completa campos vazios)
+        # Selecionados na tela: envia exatamente esses (só os já consultados; reenviar é seguro, não duplica)
         escolhidos = ConsultaCnpj.objects.filter(id__in=ids)
         nao_consultados = escolhidos.exclude(status=ConsultaCnpj.OK).count()
         total = transferir_para_clientes(escolhidos.filter(status=ConsultaCnpj.OK).order_by('id'))
