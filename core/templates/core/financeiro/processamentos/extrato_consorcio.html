@@ -52,7 +52,7 @@
 
         <div id="passoColunas" style="display:none;" class="mt-3">
             <h6 class="fw-bold text-primary"><i class="fas fa-key"></i> 3. Chaves e valor</h6>
-            <p class="small text-muted">As duas chaves juntas identificam o registro. Informe também a que campo dos <b>Emitidos do Consórcio</b> (Produção) cada chave corresponde: é essa comparação que separa Pagos de Não Pagos.</p>
+            <p class="small text-muted">As duas chaves juntas identificam o registro. <b>Uma delas precisa ser o Documento</b>: ao enviar para Pendentes, ele é cruzado com os <b>Emitidos do Consórcio</b> para trazer CPF/CNPJ, cliente e endereço.</p>
             <table class="table table-sm align-middle">
                 <thead class="table-light"><tr><th style="width:22%;">Campo</th><th style="width:39%;">Coluna da planilha</th><th>Campo na Produção</th></tr></thead>
                 <tbody>
@@ -125,7 +125,7 @@
             el(id).value = d.colunas.some(c => c.nome === antes) ? antes : '';
             exemplo(id);
         });
-        if (primeira) CAMPOS.forEach(id => { el(id).value = d.padrao[id] || ''; });
+        if (primeira) CAMPOS.forEach(id => { el(id).value = d.padrao[id] || (id === 'campo1' ? 'documento' : ''); });
         primeira = false;
         el('qtdLinhas').textContent = '(' + d.linhas + ' linhas)';
         msg('Aba "' + d.aba + '", cabeçalho na linha ' + d.linha + ': ' + d.colunas.length + ' coluna(s) e ' + d.linhas + ' linha(s).', 'success');
@@ -160,6 +160,7 @@
         const vazios = [...COLUNAS, ...CAMPOS].filter(id => !el(id).value);
         [...COLUNAS, ...CAMPOS].forEach(id => el(id).classList.toggle('is-invalid', vazios.includes(id)));
         if (vazios.length) { avisoElegante('Preencha as duas chaves (coluna e campo na Produção) e a coluna de valores.', 'Campos obrigatórios'); return; }
+        if (!CAMPOS.some(id => el(id).value === 'documento')) { avisoElegante('Uma das chaves precisa ser o Documento: é com ele que os dados do cliente são cruzados.', 'Campos obrigatórios'); return; }
         const f = new FormData();
         f.append('token', token); f.append('arquivo', nomeArquivo);
         ['aba', 'linha', ...COLUNAS, ...CAMPOS].forEach(id => f.append(id, el(id).value));

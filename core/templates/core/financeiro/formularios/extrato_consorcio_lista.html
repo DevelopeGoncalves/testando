@@ -29,7 +29,7 @@
             {% elif slug == 'nao-pagos' %}
             <button class="btn btn-warning me-1 fw text-dark" onclick="executar('separar', 'Comparar de novo com os Emitidos do Consórcio? Os que já estiverem lá passam para Pagos.')"><i class="fas fa-sync-alt"></i> Conferir de novo</button>
             {% endif %}
-            <button class="btn btn-success me-1" onclick="exportarCSV('extrato_consorcio_{{ slug }}.csv')"><i class="fas fa-file-csv"></i> Exportar</button>
+            <a class="btn btn-success me-1" href="{% url 'extrato_consorcio_exportar' slug %}"><i class="fas fa-file-excel"></i> Exportar</a>
             {% endif %}
             {% if pode_excluir %}
             <button class="btn btn-danger me-1" onclick="confirmarExclusao('form-extrato-lista')"><i class="fas fa-trash-alt"></i></button>
@@ -55,7 +55,7 @@
                         {% for r, valores in linhas %}
                         <tr{% if r.id in ids_duplicados %} class="table-danger"{% endif %}>
                             <td class="text-center">{% if pode_excluir %}<input type="checkbox" name="ids_selecionados" value="{{ r.id }}" class="chk-row">{% endif %}</td>
-                            {% for v in valores %}{% if v == r.valor %}<td data-order="{{ v|stringformat:'s' }}">{{ v|moeda_br }}</td>{% else %}<td>{{ v|default:"-" }}</td>{% endif %}{% endfor %}
+                            {% for v, eh_valor in valores %}{% if eh_valor %}<td data-order="{{ v|stringformat:'s' }}">{{ v|moeda_br }}</td>{% else %}<td>{{ v|default:"-" }}</td>{% endif %}{% endfor %}
                         </tr>
                         {% endfor %}
                     </tbody>

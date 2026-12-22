@@ -1468,6 +1468,8 @@ class ExtratoConsorcio(models.Model):
     coluna_valor = models.CharField('Coluna de valores', max_length=150, blank=True, default='')
     valor = models.DecimalField('Valor', max_digits=18, decimal_places=6, null=True, blank=True)
     dados = models.JSONField('Linha da planilha', default=dict)
+    # Colunas a mais trazidas do sistema pelo cruzamento do Documento com os Emitidos do Consórcio
+    cruzamento = models.JSONField('Dados do cliente', default=dict, blank=True)
     arquivo = models.CharField('Arquivo', max_length=255, blank=True)
     usuario = models.CharField('Importado por', max_length=150, blank=True)
     importado_em = models.DateTimeField('Importado em', auto_now_add=True)

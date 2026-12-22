@@ -172,6 +172,7 @@ urlpatterns = [
     path('financeiro/processamentos/extrato-consorcio/importar/', views_extrato_consorcio.importar, name='extrato_consorcio_importar'),
     path('financeiro/formularios/extrato-consorcio/', views_extrato_consorcio.painel, name='extrato_consorcio_painel'),
     path('financeiro/formularios/extrato-consorcio/<slug:slug>/', views_extrato_consorcio.lista, name='extrato_consorcio_lista'),
+    path('financeiro/formularios/extrato-consorcio/<slug:slug>/exportar/', views_extrato_consorcio.exportar, name='extrato_consorcio_exportar'),
     path('financeiro/habitacional/exportar-txt/', views.exportar_txt_habitacional, name='exportar_txt_habitacional'),
     path('financeiro/habitacional/processar/', views.processar_mensal_habitacional, name='processar_mensal_habitacional'),
 

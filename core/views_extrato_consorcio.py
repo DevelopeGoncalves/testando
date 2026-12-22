@@ -11,17 +11,21 @@ import uuid
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 
+import openpyxl
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Count, Sum
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.styles import Font
 
 from .auditoria import registrar_auditoria_backend
-from .clientes_sync import documento_canonico
+from .clientes_sync import buscar_cliente, documento_canonico
 from .models import ExtratoConsorcio, ParametrizacaoExtratoConsorcio, RegistroProducao
 from .views import _texto_comparavel
 from .views_consorcio import (EXTENSOES, TAMANHO_MAX, _abas, _agrupamento, _ler, _ler_bruto, _letra,
@@ -113,6 +117,131 @@ def linha_de_total(linhas, col1, col2, col_valor):
                 or any(re.fullmatch(r'(SUB)?\s*TOTAL(\s+GERAL)?\s*:?', _texto_comparavel(c)) for c in chaves)
                 or (len(acima) > 1 and abs(sum(acima) - total) < Decimal('0.01')))
     return pos if eh_total else None
+
+
+# Colunas que o cruzamento acrescenta à planilha, na ordem em que aparecem na tela e no Excel
+COLUNAS_CRUZAMENTO = ['Cruzamento', 'CPF / CNPJ', 'Tipo de Pessoa', 'Cliente', 'Nome Social', 'Celular', 'Telefone',
+                      'E-mail', 'CEP', 'Endereço', 'Número', 'Complemento', 'Bairro', 'Cidade', 'UF']
+
+
+def _documento_de(registro):
+    """O valor da chave que a pessoa disse ser o Documento."""
+    for campo, valor in ((registro.campo1, registro.valor1), (registro.campo2, registro.valor2)):
+        if campo == 'documento':
+            return comparavel('documento', valor)
+    return ''
+
+
+def _dados_do_sistema(emitido, cliente):
+    """Dados do cliente para um registro encontrado: o cadastro (card Clientes) manda; o Emitido completa."""
+    def pega(do_cadastro, do_registro=''):
+        return (getattr(cliente, do_cadastro, '') if cliente else '') or do_registro or ''
+
+    tipo = cliente.tipo_pessoa.tipo_pessoa if cliente and cliente.tipo_pessoa else emitido.tipo_pessoa
+    documento = cliente.documento_formatado if cliente and cliente.cpf_cnpj else emitido.cpf_cnpj
+    valores = ['Encontrado', documento, tipo, pega('nome', emitido.cliente), pega('nome_social', emitido.nome_social),
+               pega('celular', emitido.celular), pega('telefone', emitido.telefone), pega('email', emitido.email),
+               pega('cep'), pega('logradouro'), pega('numero'), pega('complemento'), pega('bairro'), pega('cidade'), pega('uf')]
+    return {titulo: str(v or '') for titulo, v in zip(COLUNAS_CRUZAMENTO, valores)}
+
+
+def cruzar(registros):
+    """Procura o Documento de cada registro nos Emitidos do Consórcio e grava os dados do cliente nele.
+    Devolve quantos foram encontrados."""
+    registros = list(registros)
+    documentos = {_documento_de(r) for r in registros} - {''}
+    emitidos = {}
+    consulta = (RegistroProducao.objects
+                .filter(agrupamento=_agrupamento(), agrupamento__isnull=False, fase__iexact='EMITIDOS')
+                .select_related('cliente_cadastro__tipo_pessoa').order_by('id'))
+    for e in consulta.iterator():
+        chave = comparavel('documento', e.documento)
+        # Documento repetido em Emitidos: vale o mais novo que tenha CPF/CNPJ
+        if chave in documentos and (e.cpf_cnpj or chave not in emitidos or not emitidos[chave].cpf_cnpj):
+            emitidos[chave] = e
+
+    dados, achados = {}, 0
+    for r in registros:
+        chave = _documento_de(r)
+        emitido = emitidos.get(chave)
+        if emitido is None:
+            r.cruzamento = {'Cruzamento': 'Não encontrado'}
+            continue
+        if chave not in dados:
+            cliente = emitido.cliente_cadastro or buscar_cliente(emitido.cpf_cnpj, emitido.tipo_pessoa or '')
+            dados[chave] = _dados_do_sistema(emitido, cliente)
+        r.cruzamento = dados[chave]
+        achados += 1
+    ExtratoConsorcio.objects.bulk_update(registros, ['cruzamento'], batch_size=200)
+    return achados
+
+
+def _tabela(registros):
+    """(títulos, linhas) da planilha original, na mesma ordem, seguida das colunas do cruzamento.
+    Cada linha é (registro, [(valor, é_a_coluna_de_valores)])."""
+    originais = list(dict.fromkeys(c for r in registros for c in r.dados))
+    extras = [c for c in COLUNAS_CRUZAMENTO if any(c in r.cruzamento for r in registros)]
+    # Se a planilha já tem uma coluna com o mesmo nome (ex.: "Cliente"), a do sistema ganha "(sistema)"
+    usados = {c.strip().upper() for c in originais}
+    titulos = originais + [f'{c} (sistema)' if c.upper() in usados else c for c in extras]
+    linhas = []
+    for r in registros:
+        celulas = [(r.valor, True) if c == r.coluna_valor and r.valor is not None else (r.dados.get(c, ''), False)
+                   for c in originais]
+        celulas += [(r.cruzamento.get(c, ''), False) for c in extras]
+        linhas.append((r, celulas))
+    return titulos, linhas
+
+
+@login_required
+def exportar(request, slug):
+    """A mesma planilha que foi importada (as linhas deste card), com as colunas do cruzamento a mais."""
+    situacao = SLUGS.get(slug)
+    if _nivel(request.user, 'fin_form') < 2 or not situacao:
+        return _negado(request)
+    registros = list(ExtratoConsorcio.objects.filter(situacao=situacao))
+    if not registros:
+        messages.warning(request, 'Não há registos neste card para exportar.')
+        return redirect('extrato_consorcio_lista', slug)
+
+    titulos, linhas = _tabela(registros)
+    livro = openpyxl.Workbook()
+    aba = livro.active
+    aba.title = SITUACOES[situacao]
+
+    def escrever(n, coluna, valor, eh_valor):
+        if eh_valor:
+            aba.cell(n, coluna, float(valor)).number_format = '#,##0.00'
+            return
+        texto = ILLEGAL_CHARACTERS_RE.sub('', str(valor)).removesuffix(' 00:00:00')
+        celula = aba.cell(n, coluna, texto)
+        celula.data_type = 's'      # sempre texto: mantém zeros à esquerda e nunca vira fórmula
+
+    for i, titulo in enumerate(titulos, 1):
+        escrever(1, i, titulo, False)
+        aba.cell(1, i).font = Font(bold=True)
+        aba.column_dimensions[_letra(i - 1)].width = max(14, min(40, len(titulo) + 4))
+    colunas_valor = {}
+    for n, (_, celulas) in enumerate(linhas, 2):
+        for i, (valor, eh_valor) in enumerate(celulas, 1):
+            escrever(n, i, valor, eh_valor)
+            if eh_valor:
+                colunas_valor[i] = colunas_valor.get(i, Decimal(0)) + valor
+    ultima = len(linhas) + 2
+    for i, soma in colunas_valor.items():
+        escrever(ultima, i, soma, True)
+        aba.cell(ultima, i).font = Font(bold=True)
+    if colunas_valor and 1 not in colunas_valor:
+        escrever(ultima, 1, 'TOTAL', False)
+        aba.cell(ultima, 1).font = Font(bold=True)
+    aba.freeze_panes = 'A2'
+
+    resposta = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    resposta['Content-Disposition'] = f'attachment; filename="extrato_consorcio_{slug}.xlsx"'
+    livro.save(resposta)
+    registrar_auditoria_backend(usuario=request.user, acao="Exportou",
+                                detalhe=f'Extrato Consórcio: {len(linhas)} registos de {SITUACOES[situacao]}')
+    return resposta
 
 
 def _parametros():
@@ -208,8 +337,8 @@ def importar(request):
     if any(c not in CAMPOS_PRODUCAO and c != SO_DUPLICADO for c in campos):
         return erro('Informe a que campo da Produção cada chave corresponde.')
     campos = ['' if c == SO_DUPLICADO else c for c in campos]
-    if not any(campos) or campos[0] == campos[1]:
-        return erro('Pelo menos uma das chaves precisa existir na Produção, e as duas não podem apontar para o mesmo campo.')
+    if 'documento' not in campos or campos[0] == campos[1]:
+        return erro('Uma das chaves precisa ser o Documento (é com ele que se faz o cruzamento), e as duas não podem apontar para o mesmo campo.')
 
     linhas = [{c: str(v).strip() for c, v in zip(df.columns, valores)} for valores in df.itertuples(index=False, name=None)]
     linhas = [d for d in linhas if any(d.values())]
@@ -321,11 +450,18 @@ def _executar_acao(request, situacao, nivel):
     if nivel < (3 if acao == 'excluir' else 2):
         messages.error(request, 'Seu nível de acesso não permite essa ação.')
     elif acao == 'validar' and situacao == 'IMPORTADOS':
-        qtd = registros.update(situacao='PENDENTES')
+        with transaction.atomic():
+            achados = cruzar(registros)
+            qtd = registros.update(situacao='PENDENTES')
         messages.success(request, f'{qtd} registo(s) enviados para Pendentes.')
+        if qtd:
+            messages.info(request, f'Cruzamento pelo Documento: {achados} encontrado(s) nos Emitidos do Consórcio e '
+                                   f'{qtd - achados} não encontrado(s).')
         registrar_auditoria_backend(usuario=request.user, acao="Editou", detalhe=f'Extrato Consórcio: {qtd} de Importados para Pendentes')
     elif acao == 'separar' and situacao in ('PENDENTES', 'NAO_PAGOS'):
-        resultado = _separar_pagos(situacao)
+        with transaction.atomic():
+            cruzar(registros)      # atualiza os dados do cliente antes de separar
+            resultado = _separar_pagos(situacao)
         if resultado is None:
             messages.error(request, 'Não há Emitidos do Consórcio em Produção para comparar. Nada foi movido.')
             return False
@@ -360,14 +496,8 @@ def lista(request, slug):
         voltar_ao_painel = _executar_acao(request, situacao, nivel)
         return redirect('extrato_consorcio_painel') if voltar_ao_painel else redirect('extrato_consorcio_lista', slug)
 
-    registros = list(ExtratoConsorcio.objects.filter(situacao=situacao))
-    # Primeiro as chaves e o valor; depois as outras colunas, na ordem da planilha
-    titulos = list(dict.fromkeys(
-        [c for r in registros for c in (r.coluna1, r.coluna2)]
-        + [r.coluna_valor for r in registros if r.coluna_valor]
-        + [c for r in registros for c in r.dados]))
+    titulos, linhas = _tabela(list(ExtratoConsorcio.objects.filter(situacao=situacao)))
     return render(request, 'core/financeiro/formularios/extrato_consorcio_lista.html', {
-        'slug': slug, 'titulo': SITUACOES[situacao], 'titulos': titulos,
-        'linhas': [(r, [r.valor if c == r.coluna_valor and r.valor is not None else r.dados.get(c, '') for c in titulos]) for r in registros],
+        'slug': slug, 'titulo': SITUACOES[situacao], 'titulos': titulos, 'linhas': linhas,
         'ids_duplicados': _ids_duplicados(situacao), 'pode_editar': nivel >= 2, 'pode_excluir': nivel >= 3,
     })
