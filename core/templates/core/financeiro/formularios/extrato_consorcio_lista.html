@@ -1,4 +1,5 @@
 {% extends 'core/layout.html' %}
+{% load formatos %}
 {% block title %}Extrato Consórcio - {{ titulo }}{% endblock %}
 {% block breadcrumb %}
     <span style="font-size: 1rem; font-weight: normal;">
@@ -11,65 +12,90 @@
 {% endblock %}
 
 {% block content %}
-<style>.rolagem-extrato { max-height: calc(100vh - 290px); overflow: auto; } .rolagem-extrato th { position: sticky; top: 0; background: #f8f9fa; }</style>
-<div class="container-fluid pt-3">
-    <div class="d-flex flex-wrap justify-content-between align-items-center border-bottom pb-2 mb-3 gap-2">
-        <h4 class="text-secondary mb-0">{{ titulo }} <span class="badge bg-secondary">{{ pagina.paginator.count }}</span></h4>
-        <a href="{% url 'extrato_consorcio_painel' %}" class="btn btn-outline-secondary btn-sm"><i class="fas fa-arrow-left me-1"></i> Voltar</a>
-    </div>
-    <form method="get" class="d-flex gap-2 mb-3" style="max-width: 480px;">
-        <input type="search" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Pesquisar em qualquer coluna...">
-        <button class="btn btn-primary btn-sm">Pesquisar</button>
-    </form>
-    <form method="post" onsubmit="return confirmarAcao(event)">
-        {% csrf_token %}
-        <input type="hidden" name="q" value="{{ q }}">
-        {% if pode_mover %}
-        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-            {% for slug, nome in destinos %}
-            <button class="btn btn-outline-primary btn-sm" name="acao" value="mover:{{ slug }}">Enviar para {{ nome }}</button>
-            {% endfor %}
-            {% if pode_apagar %}<button class="btn btn-outline-danger btn-sm" name="acao" value="apagar"><i class="fas fa-trash me-1"></i> Apagar</button>{% endif %}
-            <label class="small ms-2"><input type="checkbox" name="todos" value="1" id="todos"> Aplicar a todos os {{ pagina.paginator.count }}</label>
+<div style="min-width: 0; width: 100%; overflow: hidden;">
+    <div class="d-flex justify-content-between align-items-center flex-wrap mb-3 mt-2 gap-2">
+        <h4 class="m-0 text-truncate"><i class="fas fa-list text-primary"></i> {{ titulo }} - Extrato Consórcio</h4>
+        <div class="text-end text-nowrap">
+            {% if pode_editar %}
+            {% if slug == 'importados' or slug == 'pendentes' %}
+            <button id="btn-filtro-duplicados" type="button" class="btn btn-outline-danger me-1 fw" onclick="alternarDuplicados()">
+                <i class="fas fa-filter"></i> <span>Duplicados{% if ids_duplicados %} ({{ ids_duplicados|length }}){% endif %}</span>
+            </button>
+            {% endif %}
+            {% if slug == 'importados' %}
+            <button class="btn btn-warning me-1 fw text-dark" onclick="executar('validar', 'Enviar todos os registos para Pendentes?')"><i class="fas fa-check-double"></i> Enviar para Pendentes</button>
+            {% elif slug == 'pendentes' %}
+            <button class="btn btn-warning me-1 fw text-dark" onclick="executar('separar', 'Comparar as chaves com os Emitidos do Consórcio? Os encontrados vão para Pagos, os outros para Não Pagos, e os duplicados ficam em Pendentes.')"><i class="fas fa-paper-plane"></i> Enviar (Pagos / Não Pagos)</button>
+            {% elif slug == 'nao-pagos' %}
+            <button class="btn btn-warning me-1 fw text-dark" onclick="executar('separar', 'Comparar de novo com os Emitidos do Consórcio? Os que já estiverem lá passam para Pagos.')"><i class="fas fa-sync-alt"></i> Conferir de novo</button>
+            {% endif %}
+            <button class="btn btn-success me-1" onclick="exportarCSV('extrato_consorcio_{{ slug }}.csv')"><i class="fas fa-file-csv"></i> Exportar</button>
+            {% endif %}
+            {% if pode_excluir %}
+            <button class="btn btn-danger me-1" onclick="confirmarExclusao('form-extrato-lista')"><i class="fas fa-trash-alt"></i></button>
+            {% endif %}
+            <a href="{% url 'extrato_consorcio_painel' %}" class="btn btn-outline-secondary"><i class="fas fa-arrow-left"></i> Voltar</a>
         </div>
-        {% endif %}
-        <div class="rolagem-extrato card border-0 shadow-sm">
-            <table class="table table-sm table-hover mb-0 text-nowrap">
-                <thead><tr>
-                    {% if pode_mover %}<th><input type="checkbox" title="Selecionar a página" onclick="document.querySelectorAll('[name=ids]').forEach(c => c.checked = this.checked)"></th>{% endif %}
-                    {% for c in colunas %}<th>{{ c }}</th>{% endfor %}
-                </tr></thead>
-                <tbody>
-                    {% for r, valores in linhas %}
-                    <tr>
-                        {% if pode_mover %}<td><input type="checkbox" name="ids" value="{{ r.id }}"></td>{% endif %}
-                        {% for v in valores %}<td>{{ v }}</td>{% endfor %}
-                    </tr>
-                    {% empty %}
-                    <tr><td class="text-center text-muted py-4">Nenhum registo.</td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </form>
-    {% if pagina.has_other_pages %}
-    <div class="d-flex justify-content-center align-items-center gap-3 mt-2">
-        {% if pagina.has_previous %}<a href="?page={{ pagina.previous_page_number }}&q={{ q|urlencode }}">&laquo; Anterior</a>{% endif %}
-        <span class="small text-muted">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
-        {% if pagina.has_next %}<a href="?page={{ pagina.next_page_number }}&q={{ q|urlencode }}">Próxima &raquo;</a>{% endif %}
     </div>
-    {% endif %}
+
+    <div class="tabela-container bg-white border rounded shadow-sm w-100" style="min-width: 0;">
+        <form id="form-extrato-lista" method="post">
+            {% csrf_token %}
+            <input type="hidden" name="acao" value="excluir">
+            {% if linhas %}
+            <div class="table-responsive w-100">
+                <table class="table table-striped table-hover mb-0 w-100 text-nowrap" id="tabela-extrato" style="font-size: 0.85rem;">
+                    <thead class="table-light">
+                        <tr>
+                            <th width="2%" class="text-center">{% if pode_excluir %}<input type="checkbox" class="chk-delete" onclick="toggleDeleteAll(this)">{% endif %}</th>
+                            {% for t in titulos %}<th>{{ t }}</th>{% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r, valores in linhas %}
+                        <tr{% if r.id in ids_duplicados %} class="table-danger"{% endif %}>
+                            <td class="text-center">{% if pode_excluir %}<input type="checkbox" name="ids_selecionados" value="{{ r.id }}" class="chk-row">{% endif %}</td>
+                            {% for v in valores %}{% if v == r.valor %}<td data-order="{{ v|stringformat:'s' }}">{{ v|moeda_br }}</td>{% else %}<td>{{ v|default:"-" }}</td>{% endif %}{% endfor %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-center text-muted py-5 mb-0">Nenhum registro encontrado</p>
+            {% endif %}
+        </form>
+    </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-function confirmarAcao(event) {
-    const todos = document.getElementById('todos');
-    const marcados = document.querySelectorAll('[name=ids]:checked').length;
-    if (!marcados && !(todos && todos.checked)) { alert('Selecione pelo menos um registo.'); return false; }
-    const qtd = todos.checked ? {{ pagina.paginator.count }} : marcados;
-    return event.submitter.value !== 'apagar' || confirm(`Apagar ${qtd} registo(s)? Não dá para desfazer.`);
-}
+    let soDuplicados = false;
+    function executar(acao, mensagem) {
+        if (!document.getElementById('tabela-extrato')) { avisoElegante('Não há registos neste card.'); return; }
+        confirmarElegante(mensagem, function () {
+            const form = document.getElementById('form-extrato-lista');
+            form.querySelector('input[name="acao"]').value = acao;
+            form.submit();
+        });
+    }
+    function alternarDuplicados() {
+        const total = {{ ids_duplicados|length }};
+        if (!total) { avisoElegante('Nenhum registo duplicado encontrado nesta lista.'); return; }
+        soDuplicados = !soDuplicados;
+        const btn = document.getElementById('btn-filtro-duplicados');
+        btn.classList.toggle('btn-outline-danger', !soDuplicados);
+        btn.classList.toggle('btn-danger', soDuplicados);
+        btn.querySelector('span').textContent = soDuplicados ? 'Ver Todos' : 'Duplicados (' + total + ')';
+        tableInstance.draw();
+    }
+    $(document).ready(function () {
+        if (!document.getElementById('tabela-extrato')) return;
+        $.fn.dataTable.ext.search.push(function (settings, dados, indice) {
+            return settings.nTable.id !== 'tabela-extrato' || !soDuplicados || $(settings.aoData[indice].nTr).hasClass('table-danger');
+        });
+        iniciarTabelaExcel('tabela-extrato');
+    });
 </script>
 {% endblock %}

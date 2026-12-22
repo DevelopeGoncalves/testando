@@ -1449,7 +1449,7 @@ class ConsultaCnpj(models.Model):
 
 class ExtratoConsorcio(models.Model):
     """Financeiro: linhas da planilha do Extrato Consórcio. As duas colunas escolhidas na importação formam
-    a chave que impede duplicar."""
+    a chave. Chave repetida entra, mas fica presa em Pendentes até ser tratada (por isso não é única no banco)."""
     SITUACOES = [
         ('IMPORTADOS', 'Importados'),
         ('PENDENTES', 'Pendentes'),
@@ -1457,13 +1457,17 @@ class ExtratoConsorcio(models.Model):
         ('PAGOS', 'Pagos'),
     ]
     situacao = models.CharField('Situação', max_length=20, choices=SITUACOES, default='IMPORTADOS', db_index=True)
-    chave = models.CharField('Chave única', max_length=500, unique=True)
+    chave = models.CharField('Chave', max_length=500, db_index=True)
     coluna1 = models.CharField('Coluna da chave 1', max_length=150)
     coluna2 = models.CharField('Coluna da chave 2', max_length=150)
     valor1 = models.CharField('Valor da chave 1', max_length=200)
     valor2 = models.CharField('Valor da chave 2', max_length=200)
+    # Campo da Produção (Consórcio) que cada chave representa; vazio = não existe lá, só serve contra duplicado
+    campo1 = models.CharField('Chave 1 na Produção', max_length=30, blank=True, default='')
+    campo2 = models.CharField('Chave 2 na Produção', max_length=30, blank=True, default='')
+    coluna_valor = models.CharField('Coluna de valores', max_length=150, blank=True, default='')
+    valor = models.DecimalField('Valor', max_digits=18, decimal_places=6, null=True, blank=True)
     dados = models.JSONField('Linha da planilha', default=dict)
-    busca = models.TextField(blank=True, editable=False)
     arquivo = models.CharField('Arquivo', max_length=255, blank=True)
     usuario = models.CharField('Importado por', max_length=150, blank=True)
     importado_em = models.DateTimeField('Importado em', auto_now_add=True)
@@ -1475,3 +1479,12 @@ class ExtratoConsorcio(models.Model):
 
     def __str__(self):
         return f'{self.valor1} / {self.valor2}'
+
+
+class ParametrizacaoExtratoConsorcio(models.Model):
+    """Escolhas da última importação do Extrato Consórcio (aba, linha, chaves e valor), usadas como padrão."""
+    campo = models.CharField(max_length=30, unique=True)
+    valor = models.CharField(max_length=150, blank=True)
+
+    def __str__(self):
+        return f'{self.campo}: {self.valor}'

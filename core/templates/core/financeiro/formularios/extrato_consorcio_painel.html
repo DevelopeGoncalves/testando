@@ -1,4 +1,5 @@
 {% extends 'core/layout.html' %}
+{% load formatos %}
 {% block title %}Extrato Consórcio Base{% endblock %}
 {% block breadcrumb %}
     <span style="font-size: 1rem; font-weight: normal;">
@@ -11,22 +12,41 @@
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid pt-3">
-    <h4 class="text-secondary border-bottom pb-2 mb-4"><i class="fas fa-file-invoice-dollar"></i> Extrato Consórcio Base</h4>
-    <div class="row">
-        {% for card in cards %}
-        <div class="col-lg-3 col-6">
-            <a href="{% url 'extrato_consorcio_lista' card.slug %}" class="link-card">
-                <div class="card card-menu mb-4">
-                    <div class="card-body text-center p-4">
-                        <i class="fas {{ card.icone }} fa-3x mb-3 text-{{ card.cor }}"></i>
-                        <h5 class="card-title text-dark fw-bold">{{ card.titulo }}</h5>
-                        <p class="fs-3 fw-bold text-{{ card.cor }} mb-0">{{ card.total }}</p>
-                    </div>
+<div class="row mb-4 align-items-center">
+    <div class="col">
+        <h4 class="m-0 text-primary fw-bold"><i class="fas fa-folder-open"></i> Extrato Consórcio Base</h4>
+        <p class="text-muted mb-0">Confira o que foi pago no extrato do consórcio.</p>
+    </div>
+</div>
+
+<div class="row">
+    {% for card in cards %}
+    <div class="col-md-3 mb-4">
+        <div class="card shadow-sm border-0 border-start border-{{ card.cor }} border-4 h-100 hover-shadow" style="transition: 0.3s;">
+            <a href="{% url 'extrato_consorcio_lista' card.slug %}" class="card-body text-decoration-none text-dark d-block">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="card-subtitle text-muted fw-bold">{{ card.titulo|upper }}</h6>
+                    <i class="fas {{ card.icone }} text-{{ card.cor }} fa-2x"></i>
+                </div>
+                <h2 class="card-title mb-0 fw-bold">{{ card.qtd }}</h2>
+                <p class="text-muted small mt-0 mb-3">{{ card.legenda }}</p>
+                <div class="border-top pt-2 d-flex justify-content-between align-items-center mt-auto">
+                    <span class="small text-muted fw-bold">Total:</span>
+                    <span class="text-{{ card.cor }} fw-bold">R$ {{ card.valor|moeda_br }}</span>
                 </div>
             </a>
+            {% if card.pode_apagar %}
+            <form id="form-apagar-{{ card.slug }}" method="post" action="{% url 'extrato_consorcio_lista' card.slug %}" class="px-3 pb-3">
+                {% csrf_token %}
+                <input type="hidden" name="acao" value="apagar_todos">
+                <button type="button" class="btn btn-sm btn-outline-danger w-100"
+                        onclick="confirmarElegante('Apagar TODOS os {{ card.qtd }} registro(s) de {{ card.titulo }} do Extrato Consórcio? Esta ação não pode ser desfeita.', function () { document.getElementById('form-apagar-{{ card.slug }}').submit(); }, { titulo: 'Apagar todos os {{ card.titulo }}', textoConfirmar: 'Sim, apagar todos', corBotao: 'danger' })">
+                    <i class="fas fa-trash-alt"></i> Apagar todos os {{ card.titulo|lower }}
+                </button>
+            </form>
+            {% endif %}
         </div>
-        {% endfor %}
     </div>
+    {% endfor %}
 </div>
 {% endblock %}

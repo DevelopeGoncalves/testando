@@ -1,4 +1,5 @@
 {% extends 'core/layout.html' %}
+{% load formatos %}
 {% block title %}Extrato Consórcio{% endblock %}
 {% block breadcrumb %}
     <span style="font-size: 1rem; font-weight: normal;">
@@ -11,34 +12,73 @@
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid pt-3" style="max-width: 900px;">
-    <h4 class="text-secondary border-bottom pb-2"><i class="fas fa-file-import"></i> Importar Extrato Consórcio</h4>
-    {% if not pode_importar %}
-    <div class="alert alert-info">Seu nível de acesso permite apenas consultar.</div>
-    {% else %}
-    <form id="form-extrato" class="card border-0 shadow-sm">
-        {% csrf_token %}
-        <input type="hidden" name="token" id="token">
-        <div class="card-body">
-            <label class="fw-bold small mb-1" for="arquivo">1. Planilha (.xlsx, .xls ou .csv)</label>
-            <input type="file" class="form-control mb-3" id="arquivo" accept=".xlsx,.xls,.csv">
-
-            <div id="passo-colunas" class="d-none">
-                <div class="row g-3 mb-3">
-                    <div class="col-md-8"><label class="fw-bold small mb-1" for="aba">Aba</label><select class="form-select" name="aba" id="aba"></select></div>
-                    <div class="col-md-4"><label class="fw-bold small mb-1" for="linha">Linha dos títulos das colunas</label><input type="number" min="1" class="form-control" name="linha" id="linha"></div>
-                </div>
-                <label class="fw-bold small mb-1">2. As duas colunas que formam a chave (não deixa duplicar)</label>
-                <div class="row g-3 mb-3">
-                    <div class="col-md-6"><select class="form-select" name="coluna1" id="coluna1"></select><div class="form-text" id="ex1"></div></div>
-                    <div class="col-md-6"><select class="form-select" name="coluna2" id="coluna2"></select><div class="form-text" id="ex2"></div></div>
-                </div>
-                <p class="text-muted small" id="total-linhas"></p>
-                <button type="submit" class="btn btn-success" id="btn-importar"><i class="fas fa-upload me-1"></i> Importar</button>
-            </div>
-            <div id="resultado" class="alert mt-3 d-none mb-0"></div>
+<style>
+    /* O layout força .table-responsive a não rolar; a prévia precisa rolar dentro da própria caixa. */
+    .prev-scroll { overflow: auto; position: relative; max-height: 260px; }
+    #tabPrevia { width: max-content; min-width: 100%; margin: 0; font-size: .78rem; }
+    #tabPrevia th, #tabPrevia td { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; padding: 2px 8px; }
+    #tabPrevia thead th { position: sticky; top: 0; z-index: 1; }
+</style>
+<div class="container-fluid mt-2">
+    <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+        <h5 class="text-dark fw-bold mb-0"><i class="fas fa-file-excel me-2" style="color:#0d6efd;"></i> Importar - Extrato Consórcio</h5>
+        <div class="d-flex gap-2">
+            {% if request.user.is_superuser or request.user.perfil.fin_form > 0 %}
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'extrato_consorcio_painel' %}"><i class="fas fa-layer-group"></i> Abrir o Extrato Consórcio Base</a>
+            {% endif %}
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'financeiro_processamentos' %}"><i class="fas fa-arrow-left"></i> Voltar</a>
         </div>
-    </form>
+    </div>
+    {% if not pode_importar %}
+    <div class="alert alert-info">Seu acesso permite apenas consultar.</div>
+    {% elif importados %}
+    <div class="alert alert-warning">O card <strong>Importados</strong> já tem {{ importados }} registro(s). Envie-os para Pendentes ou apague-os antes de importar outra planilha.</div>
+    {% else %}
+    <div class="card shadow-sm mb-3"><div class="card-body">
+        <h6 class="fw-bold text-primary"><i class="fas fa-file-excel"></i> 1. Escolha a planilha</h6>
+        <p class="text-muted small mb-2">Excel (.xlsx, .xls) ou CSV.</p>
+        <input type="file" id="arquivo" class="form-control" accept=".xlsx,.xls,.csv">
+        <div class="small mt-2" id="msg"></div>
+
+        <div id="passoAba" style="display:none;" class="mt-3">
+            <h6 class="fw-bold text-primary"><i class="fas fa-layer-group"></i> 2. Em qual aba e em qual linha começam as colunas?</h6>
+            <div class="row g-2 align-items-end">
+                <div class="col-md-5"><label class="form-label small mb-1" for="aba">Aba da planilha</label><select class="form-select form-select-sm" id="aba"></select></div>
+                <div class="col-md-3"><label class="form-label small mb-1" for="linha">Linha do cabeçalho (nº da linha no Excel)</label><input type="number" min="1" class="form-control form-control-sm" id="linha"></div>
+                <div class="col-md-4 small text-muted">Dica: clique numa linha da prévia para usá-la como cabeçalho.</div>
+            </div>
+            <div class="prev-scroll border rounded mt-2"><table class="table table-sm table-hover mb-0" id="tabPrevia"></table></div>
+        </div>
+
+        <div id="passoColunas" style="display:none;" class="mt-3">
+            <h6 class="fw-bold text-primary"><i class="fas fa-key"></i> 3. Chaves e valor</h6>
+            <p class="small text-muted">As duas chaves juntas identificam o registro. Informe também a que campo dos <b>Emitidos do Consórcio</b> (Produção) cada chave corresponde: é essa comparação que separa Pagos de Não Pagos.</p>
+            <table class="table table-sm align-middle">
+                <thead class="table-light"><tr><th style="width:22%;">Campo</th><th style="width:39%;">Coluna da planilha</th><th>Campo na Produção</th></tr></thead>
+                <tbody>
+                    {% for n in '12' %}
+                    <tr>
+                        <td class="fw-bold">Chave {{ n }} <span class="text-danger">*</span></td>
+                        <td><select class="form-select form-select-sm sel-col" id="coluna{{ n }}"></select><div class="small text-muted" id="ex_coluna{{ n }}"></div></td>
+                        <td><select class="form-select form-select-sm" id="campo{{ n }}">
+                            <option value="">-- Selecione --</option>
+                            {% for nome, rotulo in campos_producao %}<option value="{{ nome }}">{{ rotulo }}</option>{% endfor %}
+                            <option value="{{ so_duplicado }}">Não existe na Produção (só evita duplicado)</option>
+                        </select></td>
+                    </tr>
+                    {% endfor %}
+                    <tr>
+                        <td class="fw-bold">Valor <span class="text-danger">*</span></td>
+                        <td><select class="form-select form-select-sm sel-col" id="coluna_valor"></select><div class="small text-muted" id="ex_coluna_valor"></div></td>
+                        <td class="small text-muted">Não faz parte da chave. A soma é conferida com o total da última linha, que não é importada.</td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="salvar" checked><label class="form-check-label small" for="salvar">Guardar essas escolhas como padrão para as próximas importações</label></div>
+            <button class="btn btn-success" id="btnImportar" onclick="importar()"><i class="fas fa-play"></i> Importar <span id="qtdLinhas"></span></button>
+        </div>
+        <div id="resultado" class="mt-3"></div>
+    </div></div>
     {% endif %}
 </div>
 {% endblock %}
@@ -46,83 +86,100 @@
 {% block scripts %}
 <script>
 (function () {
-    const form = document.getElementById('form-extrato');
-    if (!form) return;
     const el = id => document.getElementById(id);
-    let colunas = [], nomeArquivo = '';
+    if (!el('arquivo')) return;
+    const COLUNAS = ['coluna1', 'coluna2', 'coluna_valor'], CAMPOS = ['campo1', 'campo2'];
+    let token = '', nomeArquivo = '', primeira = true;
 
-    function avisar(texto, tipo) {
-        const r = el('resultado');
-        r.className = 'alert mt-3 mb-0 alert-' + tipo;
-        r.textContent = texto;
-    }
+    const mostrar = (id, sim) => { el(id).style.display = sim ? '' : 'none'; };
+    const reais = v => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    function msg(texto, cor) { el('msg').className = 'small mt-2 text-' + (cor || 'muted'); el('msg').textContent = texto; }
     function enviar(url, dados) {
-        dados.append('csrfmiddlewaretoken', form.querySelector('[name=csrfmiddlewaretoken]').value);
-        return fetch(url, {method: 'POST', body: dados}).then(r => r.json());
+        return fetch(url, { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' }, body: dados }).then(r => r.json());
     }
-    function opcoes(select, nomes, valor) {
-        select.replaceChildren(...nomes.map(n => new Option(n, n)));
-        if (nomes.includes(valor)) select.value = valor;
-    }
-    function exemplos() {
-        [1, 2].forEach(i => {
-            const c = colunas.find(x => x.nome === el('coluna' + i).value);
-            el('ex' + i).textContent = c ? 'Ex.: ' + c.exemplos.join(' | ') : '';
+    function exemplo(id) { const o = el(id).selectedOptions[0]; el('ex_' + id).textContent = o && o.dataset.ex ? 'Ex.: ' + o.dataset.ex : ''; }
+
+    function aplicar(d) {
+        token = d.token;
+        el('aba').replaceChildren(...d.abas.map(a => new Option(a, a)));
+        el('aba').value = d.aba; el('linha').value = d.linha;
+        const tab = el('tabPrevia'); tab.replaceChildren();
+        const cab = tab.createTHead(); cab.className = 'table-light';
+        const tr = cab.insertRow();
+        ['Linha', ...d.letras].forEach(t => { const th = document.createElement('th'); th.textContent = t; tr.append(th); });
+        const corpo = tab.createTBody();
+        d.previa.forEach(p => {
+            const l = corpo.insertRow(); l.style.cursor = 'pointer';
+            if (p.n === d.linha) l.className = 'table-primary fw-bold';
+            l.onclick = () => { el('linha').value = p.n; reler(false); };
+            [p.n, ...p.celulas].forEach(t => { l.insertCell().textContent = t; });
         });
+        mostrar('passoAba', true);
+        const marcada = tab.querySelector('.table-primary');
+        if (marcada) tab.parentElement.scrollTop = Math.max(0, marcada.offsetTop - 60);
+        mostrar('passoColunas', !d.aviso);
+        if (d.aviso) { msg(d.aviso, 'danger'); return; }
+        COLUNAS.forEach(id => {
+            const antes = el(id).value || d.padrao[id] || '';
+            el(id).replaceChildren(new Option('-- Selecione --', ''), ...d.colunas.map(c => { const o = new Option(c.nome, c.nome); o.dataset.ex = c.exemplos.join(' | '); return o; }));
+            el(id).value = d.colunas.some(c => c.nome === antes) ? antes : '';
+            exemplo(id);
+        });
+        if (primeira) CAMPOS.forEach(id => { el(id).value = d.padrao[id] || ''; });
+        primeira = false;
+        el('qtdLinhas').textContent = '(' + d.linhas + ' linhas)';
+        msg('Aba "' + d.aba + '", cabeçalho na linha ' + d.linha + ': ' + d.colunas.length + ' coluna(s) e ' + d.linhas + ' linha(s).', 'success');
     }
-    function lerColunas(dados) {
-        el('resultado').className = 'alert d-none';
-        el('passo-colunas').classList.remove('d-none');
-        el('btn-importar').disabled = true;
-        enviar("{% url 'extrato_consorcio_colunas' %}", dados).then(r => {
-            if (r.token) el('token').value = r.token;
-            if (r.abas) opcoes(el('aba'), r.abas, r.aba);
-            if (!r.ok) { avisar(r.erro, 'danger'); return; }
-            const antes = [el('coluna1').value, el('coluna2').value];
-            colunas = r.colunas;
-            const nomes = colunas.map(c => c.nome);
-            [0, 1].forEach(i => opcoes(el('coluna' + (i + 1)), nomes,
-                [antes[i], r.sugestao[i], nomes[i]].find(n => nomes.includes(n))));
-            el('linha').value = r.linha;
-            el('total-linhas').textContent = r.linhas + ' linha(s) nessa aba.';
-            el('btn-importar').disabled = false;
-            exemplos();
-        }).catch(() => avisar('Erro de comunicação com o servidor.', 'danger'));
+    function ler(dados) {
+        msg('Lendo a planilha...');
+        enviar("{% url 'extrato_consorcio_colunas' %}", dados)
+            .then(d => d.ok ? aplicar(d) : msg(d.erro, 'danger'))
+            .catch(() => msg('Falha de conexão ao ler a planilha.', 'danger'));
     }
-    function reler(manterLinha) {
-        const d = new FormData();
-        d.append('token', el('token').value);
-        d.append('aba', el('aba').value);
-        if (manterLinha) d.append('linha', el('linha').value);
-        lerColunas(d);
+    function reler(trocouAba) {
+        const f = new FormData();
+        f.append('token', token); f.append('aba', el('aba').value); f.append('linha', trocouAba ? '' : el('linha').value);
+        ler(f);
     }
-
     el('arquivo').addEventListener('change', function () {
-        if (!this.files.length) return;
+        mostrar('passoAba', false); mostrar('passoColunas', false); el('resultado').replaceChildren();
+        if (!this.files[0]) return;
         nomeArquivo = this.files[0].name;
-        el('token').value = '';
-        const d = new FormData();
-        d.append('arquivo', this.files[0]);
-        lerColunas(d);
+        const f = new FormData(); f.append('arquivo', this.files[0]); ler(f);
     });
-    el('aba').addEventListener('change', () => reler(false));
-    el('linha').addEventListener('change', () => reler(true));
-    el('coluna1').addEventListener('change', exemplos);
-    el('coluna2').addEventListener('change', exemplos);
+    el('aba').addEventListener('change', () => reler(true));
+    el('linha').addEventListener('change', () => reler(false));
+    COLUNAS.forEach(id => el(id).addEventListener('change', () => exemplo(id)));
 
-    form.addEventListener('submit', function (e) {
-        e.preventDefault();
-        const d = new FormData(form);
-        d.append('arquivo', nomeArquivo);
-        el('btn-importar').disabled = true;
-        avisar('Importando...', 'info');
-        enviar("{% url 'extrato_consorcio_importar' %}", d).then(r => {
-            if (!r.ok) { avisar(r.erro, 'danger'); el('btn-importar').disabled = false; return; }
-            avisar(`${r.importados} importado(s); ${r.duplicados} já existiam (não duplicados); ${r.sem_chave} sem as duas colunas da chave.`, 'success');
-            el('passo-colunas').classList.add('d-none');
-            el('arquivo').value = '';
-        }).catch(() => { avisar('Erro de comunicação com o servidor.', 'danger'); el('btn-importar').disabled = false; });
-    });
+    function aviso(cor, linhas) {
+        const div = document.createElement('div'); div.className = 'alert alert-' + cor + ' mb-2';
+        linhas.forEach(t => { const p = document.createElement('div'); p.textContent = t; div.append(p); });
+        el('resultado').append(div);
+    }
+    window.importar = function () {
+        const vazios = [...COLUNAS, ...CAMPOS].filter(id => !el(id).value);
+        [...COLUNAS, ...CAMPOS].forEach(id => el(id).classList.toggle('is-invalid', vazios.includes(id)));
+        if (vazios.length) { avisoElegante('Preencha as duas chaves (coluna e campo na Produção) e a coluna de valores.', 'Campos obrigatórios'); return; }
+        const f = new FormData();
+        f.append('token', token); f.append('arquivo', nomeArquivo);
+        ['aba', 'linha', ...COLUNAS, ...CAMPOS].forEach(id => f.append(id, el(id).value));
+        if (el('salvar').checked) f.append('salvar', '1');
+        el('btnImportar').disabled = true; el('resultado').replaceChildren(); aviso('info', ['Importando... não feche esta aba.']);
+        enviar("{% url 'extrato_consorcio_importar' %}", f).then(d => {
+            el('btnImportar').disabled = false; el('resultado').replaceChildren();
+            if (!d.ok) { aviso('danger', [d.erro]); return; }
+            aviso('success', [d.importados + ' registro(s) importado(s) para o card Importados.']);
+            if (d.bateu === null) aviso('warning', ['Não encontrei a linha de total na planilha, então não deu para conferir. Soma dos registros: ' + reais(d.soma) + '.']);
+            else if (d.bateu) aviso('success', ['Valores conferidos: a soma dos registros bateu com o total da planilha (' + reais(d.soma) + ').']);
+            else aviso('danger', ['Os valores NÃO bateram.', 'Soma dos registros: ' + reais(d.soma), 'Total da planilha: ' + reais(d.total_planilha), 'Diferença: ' + reais(d.diferenca)]);
+            const obs = [];
+            if (d.duplicados) obs.push(d.duplicados + ' registro(s) com chave duplicada (em vermelho na lista; vão ficar em Pendentes).');
+            if (d.sem_chave) obs.push(d.sem_chave + ' linha(s) sem uma das chaves não foram importadas.');
+            if (d.sem_valor) obs.push(d.sem_valor + ' registro(s) sem valor válido (contam como zero).');
+            if (obs.length) aviso('warning', obs);
+            mostrar('passoAba', false); mostrar('passoColunas', false); el('arquivo').value = ''; el('arquivo').disabled = true; msg('');
+        }).catch(() => { el('btnImportar').disabled = false; el('resultado').replaceChildren(); aviso('danger', ['Falha de conexão.']); });
+    };
 })();
 </script>
 {% endblock %}
