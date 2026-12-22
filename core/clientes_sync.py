@@ -274,6 +274,37 @@ def dados_do_cliente(cliente):
     return dados
 
 
+# Produtos em que o card Clientes só recebe o registro quando ele é enviado para Emitidos: em Importados
+# e Pendentes os dados ainda estão sendo tratados. (Trecho do nome do agrupamento.)
+TRECHO_SO_AO_EMITIR = 'cons'   # Consórcio
+FASES_EM_TRATAMENTO = ['IMPORTADOS', 'PENDENTES']
+
+
+def so_vai_para_clientes_ao_emitir(agrupamento):
+    return TRECHO_SO_AO_EMITIR in _sem_acento(getattr(agrupamento, 'agrupamento', '')).lower()
+
+
+def sem_os_em_tratamento(registros):
+    """Tira da consulta os registros que ainda não podem tocar no card Clientes (nem ser tocados por ele)."""
+    return registros.exclude(agrupamento__agrupamento__icontains=TRECHO_SO_AO_EMITIR, fase__in=FASES_EM_TRATAMENTO)
+
+
+def levar_registro_para_clientes(registro):
+    """Cadastra/atualiza o cliente de um registro que acabou de ser emitido, liga os dois e espelha os
+    dados no registro (sem salvar o registro: quem chama salva). Devolve o cliente, ou None sem CPF/CNPJ."""
+    cliente = sincronizar_cliente(
+        cpf_cnpj=registro.cpf_cnpj, nome=registro.cliente, nome_social=registro.nome_social,
+        celular=registro.celular, telefone=registro.telefone, email=registro.email,
+        tipo_pessoa=registro.tipo_pessoa or '', endereco=(registro.dados_para_clientes or {}),
+        receita_manda_no_nome=True)
+    registro.cliente_cadastro = cliente
+    if cliente:
+        for campo, valor in dados_do_cliente(cliente).items():
+            setattr(registro, campo, valor)
+        registro.dados_para_clientes = None
+    return cliente
+
+
 def propagar_para_registros(cliente):
     """Desce os dados do cadastro para os registos de producao ligados a ele.
 
@@ -285,13 +316,13 @@ def propagar_para_registros(cliente):
         return 0
 
     dados = dados_do_cliente(cliente)
-    total = RegistroProducao.objects.filter(cliente_cadastro=cliente).update(**dados)
+    total = sem_os_em_tratamento(RegistroProducao.objects.filter(cliente_cadastro=cliente)).update(**dados)
 
     variantes = variantes_documento(cliente.cpf_cnpj)
     if variantes:
-        total += RegistroProducao.objects.filter(
+        total += sem_os_em_tratamento(RegistroProducao.objects.filter(
             cliente_cadastro__isnull=True, cpf_cnpj__in=variantes
-        ).update(cliente_cadastro=cliente, **dados)
+        )).update(cliente_cadastro=cliente, **dados)
 
     return total
 

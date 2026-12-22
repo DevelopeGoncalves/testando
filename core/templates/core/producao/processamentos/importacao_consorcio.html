@@ -89,7 +89,7 @@
     {% if pode_importar %}
     <div class="card shadow-sm mb-3"><div class="card-body">
         <h6 class="fw-bold text-primary"><i class="fas fa-file-excel"></i> 1. Escolha a planilha</h6>
-        <p class="text-muted small mb-2">Excel (.xlsx, .xls) ou CSV. Se a planilha tiver várias abas ou o cabeçalho não estiver na primeira linha (título, células mescladas), você escolhe a aba e a linha logo depois. Os dados dos clientes vão para o card <strong>Base &gt; Formulários &gt; Clientes</strong> (pelo CPF/CNPJ) e cada registro do Consórcio fica ligado ao cliente.</p>
+        <p class="text-muted small mb-2">Excel (.xlsx, .xls) ou CSV. Se a planilha tiver várias abas ou o cabeçalho não estiver na primeira linha (título, células mescladas), você escolhe a aba e a linha logo depois. Os dados dos clientes só vão para o card <strong>Base &gt; Formulários &gt; Clientes</strong> (pelo CPF/CNPJ) quando o registro é <strong>enviado para Emitidos</strong>.</p>
         <input type="file" id="arquivoCons" class="form-control" accept=".xlsx,.xls,.csv">
         <div class="small mt-2" id="msgCons"></div>
 
@@ -304,9 +304,9 @@
                 btn.disabled = false; var el = document.getElementById('resultado');
                 if (!d.ok) { el.innerHTML = '<div class="alert alert-danger mb-0">' + esc(d.erro || 'Não foi possível importar.') + '</div>'; return; }
                 var h = '<div class="alert alert-success"><strong>' + d.importados + ' registro(s) importado(s)</strong> para a aba IMPORTADOS.<br>' +
-                        d.clientes_ligados + ' ligado(s) ao cadastro de Clientes (criados ou atualizados pelo CPF/CNPJ, sem duplicar).' +
-                        (d.cnpjs_na_fila ? '<br>' + d.cnpjs_na_fila + ' CNPJ(s) sendo atualizados pela Receita em segundo plano.' : '') +
-                        (d.sem_cpf_cnpj ? '<br><strong>' + d.sem_cpf_cnpj + ' registro(s) sem CPF/CNPJ</strong> na planilha: entraram sem cliente ligado.' : '') +
+                        'Nada foi gravado em Clientes ainda: o cadastro acontece quando você enviar para Emitidos.' +
+                        (d.ja_clientes ? '<br>' + d.ja_clientes + ' já estão em Clientes (não serão duplicados).' : '') +
+                        (d.sem_cpf_cnpj ? '<br><strong>' + d.sem_cpf_cnpj + ' registro(s) sem CPF/CNPJ</strong> na planilha: não poderão ser cadastrados em Clientes.' : '') +
                         (d.duplicados ? '<br>' + d.duplicados + ' repetido(s) ignorado(s).' : '') + (d.sem_documento ? '<br>' + d.sem_documento + ' linha(s) sem documento ignorada(s).' : '') + '</div>';
                 var nomes = { seguradora: 'Seguradora', grupo_ramo: 'Grupo/Ramo', tipo_documento: 'Tipo documento' };
                 Object.keys(d.nao_achou || {}).forEach(function (k) { h += '<div class="alert alert-warning py-2 mb-2"><strong>' + nomes[k] + ' não encontrado(a) na base</strong> (esses registros ficaram sem ' + nomes[k] + ', complete na ficha): ' + d.nao_achou[k].map(esc).join(', ') + '</div>'; });

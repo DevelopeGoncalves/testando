@@ -16,6 +16,7 @@ from core.clientes_sync import (
     buscar_cliente,
     dados_do_cliente,
     propagar_para_registros,
+    sem_os_em_tratamento,
     sincronizar_cliente,
     somente_digitos,
 )
@@ -35,7 +36,7 @@ class Command(BaseCommand):
     def handle(self, *args, **opcoes):
         simular = opcoes['simular']
 
-        sem_vinculo = RegistroProducao.objects.filter(cliente_cadastro__isnull=True)
+        sem_vinculo = sem_os_em_tratamento(RegistroProducao.objects.filter(cliente_cadastro__isnull=True))
         criados = 0
         ligados = 0
         sem_documento = 0

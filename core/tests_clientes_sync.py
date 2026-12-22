@@ -6,8 +6,8 @@ from io import StringIO
 from django.core.management import call_command
 from django.test import TestCase
 
-from .clientes_sync import atualizar_cliente_da_receita, sincronizar_cliente
-from .models import Cliente, ConsultaCnpj, RegistroProducao, TipoPessoa
+from .clientes_sync import atualizar_cliente_da_receita, levar_registro_para_clientes, sincronizar_cliente
+from .models import Agrupamento, Cliente, ConsultaCnpj, RegistroProducao, TipoPessoa
 
 
 class SincronizacaoClienteTests(TestCase):
@@ -124,6 +124,23 @@ class SincronizacaoClienteTests(TestCase):
         self.assertEqual((cliente.email, cliente.celular), ('maria@antigo.com', '27999990000'))
         self.assertEqual(atualizar_cliente_da_receita(consulta), 'sem_mudanca')
         self.assertEqual(Cliente.objects.count(), 1)
+
+    def test_consorcio_so_toca_clientes_depois_de_emitido(self):
+        ag = Agrupamento.objects.create(agrupamento='Consórcio')
+        reg = RegistroProducao.objects.create(
+            agrupamento=ag, fase='PENDENTES', cpf_cnpj='11144477735', cliente='MARIA NOVA', email='novo@x.com',
+            dados_para_clientes={'cep': '29000-000', 'logradouro': 'RUA A'})
+        # mudança no card Clientes não adota nem sobrescreve o que ainda está em tratamento
+        cliente = self._importar(cpf_cnpj='11144477735')
+        reg.refresh_from_db()
+        self.assertEqual((reg.cliente_cadastro, reg.email), (None, 'novo@x.com'))
+        # ao emitir: atualiza o mesmo cliente com os dados do registro e liga os dois
+        reg.fase = 'EMITIDOS'
+        self.assertEqual(levar_registro_para_clientes(reg).id, cliente.id)
+        reg.save()
+        cliente.refresh_from_db()
+        self.assertEqual((cliente.email, cliente.logradouro, Cliente.objects.count()), ('novo@x.com', 'RUA A', 1))
+        self.assertEqual((reg.cliente_cadastro_id, reg.dados_para_clientes), (cliente.id, None))
 
     def test_unificar_clientes_junta_sem_perder_registro(self):
         pf = TipoPessoa.objects.get(tipo_pessoa='Pessoa Física')

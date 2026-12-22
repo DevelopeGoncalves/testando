@@ -24,52 +24,58 @@
 <div class="row">
     <!-- Card IMPORTADOS -->
     <div class="col-md-3 mb-4">
-        <a href="{% url 'producao_lista_fase' agrupamento_id=agrupamento.id fase='importados' %}" class="text-decoration-none text-dark d-block h-100">
-            <div class="card shadow-sm border-0 border-start border-primary border-4 h-100 hover-shadow" style="cursor: pointer; transition: 0.3s;">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h6 class="card-subtitle text-muted fw-bold">IMPORTADOS</h6>
-                        <i class="fas fa-file-import text-primary fa-2x"></i>
-                    </div>
-                    <h2 class="card-title mb-0 fw-bold">{{ qtd_importados|default:"0" }}</h2>
-                    <p class="text-muted small mt-0 mb-3">Apólices novas do mês</p>
-                    <div class="border-top pt-2 d-flex justify-content-between align-items-center mt-auto">
-                        <span class="small text-muted fw-bold">Total:</span>
-                        <span class="text-primary fw-bold">R$ {{ valor_importados|moeda_br }}</span>
-                    </div>
+        <div class="card shadow-sm border-0 border-start border-primary border-4 h-100 hover-shadow" style="transition: 0.3s;">
+            <a href="{% url 'producao_lista_fase' agrupamento_id=agrupamento.id fase='importados' %}" class="card-body text-decoration-none text-dark d-block">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="card-subtitle text-muted fw-bold">IMPORTADOS</h6>
+                    <i class="fas fa-file-import text-primary fa-2x"></i>
                 </div>
-            </div>
-        </a>
-        {% if pode_apagar_importados %}
-        <form id="form-apagar-importados" method="post" action="{% url 'producao_lista_fase' agrupamento_id=agrupamento.id fase='importados' %}" class="mt-2">
-            {% csrf_token %}
-            <input type="hidden" name="acao" value="apagar_todos">
-            <button type="button" class="btn btn-sm btn-outline-danger w-100"
-                    onclick="confirmarElegante('Apagar TODOS os {{ qtd_importados }} registro(s) de Importados de {{ agrupamento.agrupamento|escapejs }}? Esta ação não pode ser desfeita (para ter os dados de novo é preciso importar a planilha outra vez).', function () { document.getElementById('form-apagar-importados').submit(); }, { titulo: 'Apagar todos os Importados', textoConfirmar: 'Sim, apagar todos', corBotao: 'danger' })">
-                <i class="fas fa-trash-alt"></i> Apagar todos os importados
-            </button>
-        </form>
-        {% endif %}
+                <h2 class="card-title mb-0 fw-bold">{{ qtd_importados|default:"0" }}</h2>
+                <p class="text-muted small mt-0 mb-3">Apólices novas do mês</p>
+                <div class="border-top pt-2 d-flex justify-content-between align-items-center mt-auto">
+                    <span class="small text-muted fw-bold">Total:</span>
+                    <span class="text-primary fw-bold">R$ {{ valor_importados|moeda_br }}</span>
+                </div>
+            </a>
+            {% if pode_apagar_importados %}
+            <form id="form-apagar-importados" method="post" action="{% url 'producao_lista_fase' agrupamento_id=agrupamento.id fase='importados' %}" class="px-3 pb-3">
+                {% csrf_token %}
+                <input type="hidden" name="acao" value="apagar_todos">
+                <button type="button" class="btn btn-sm btn-outline-danger w-100"
+                        onclick="confirmarElegante('Apagar TODOS os {{ qtd_importados }} registro(s) de Importados de {{ agrupamento.agrupamento|escapejs }}? Esta ação não pode ser desfeita (para ter os dados de novo é preciso importar a planilha outra vez).', function () { document.getElementById('form-apagar-importados').submit(); }, { titulo: 'Apagar todos os Importados', textoConfirmar: 'Sim, apagar todos', corBotao: 'danger' })">
+                    <i class="fas fa-trash-alt"></i> Apagar todos os importados
+                </button>
+            </form>
+            {% endif %}
+        </div>
     </div>
 
     <!-- Card PENDENTES -->
     <div class="col-md-3 mb-4">
-        <a href="{% url 'producao_lista_fase' agrupamento_id=agrupamento.id fase='pendentes' %}" class="text-decoration-none text-dark d-block h-100">
-            <div class="card shadow-sm border-0 border-start border-warning border-4 h-100 hover-shadow" style="cursor: pointer; transition: 0.3s;">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h6 class="card-subtitle text-muted fw-bold">PENDENTES</h6>
-                        <i class="fas fa-exclamation-triangle text-warning fa-2x"></i>
-                    </div>
-                    <h2 class="card-title mb-0 fw-bold">{{ qtd_pendentes|default:"0" }}</h2>
-                    <p class="text-muted small mt-0 mb-3">Aguardando tratamento</p>
-                    <div class="border-top pt-2 d-flex justify-content-between align-items-center mt-auto">
-                        <span class="small text-muted fw-bold">Total:</span>
-                        <span class="text-warning fw-bold">R$ {{ valor_pendentes|moeda_br }}</span>
-                    </div>
+        <div class="card shadow-sm border-0 border-start border-warning border-4 h-100 hover-shadow" style="transition: 0.3s;">
+            <a href="{% url 'producao_lista_fase' agrupamento_id=agrupamento.id fase='pendentes' %}" class="card-body text-decoration-none text-dark d-block">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="card-subtitle text-muted fw-bold">PENDENTES</h6>
+                    <i class="fas fa-exclamation-triangle text-warning fa-2x"></i>
                 </div>
-            </div>
-        </a>
+                <h2 class="card-title mb-0 fw-bold">{{ qtd_pendentes|default:"0" }}</h2>
+                <p class="text-muted small mt-0 mb-3">Aguardando tratamento</p>
+                <div class="border-top pt-2 d-flex justify-content-between align-items-center mt-auto">
+                    <span class="small text-muted fw-bold">Total:</span>
+                    <span class="text-warning fw-bold">R$ {{ valor_pendentes|moeda_br }}</span>
+                </div>
+            </a>
+            {% if pode_apagar_pendentes %}
+            <form id="form-apagar-pendentes" method="post" action="{% url 'producao_lista_fase' agrupamento_id=agrupamento.id fase='pendentes' %}" class="px-3 pb-3">
+                {% csrf_token %}
+                <input type="hidden" name="acao" value="apagar_todos">
+                <button type="button" class="btn btn-sm btn-outline-danger w-100"
+                        onclick="confirmarElegante('Apagar TODOS os {{ qtd_pendentes }} registro(s) de Pendentes de {{ agrupamento.agrupamento|escapejs }}? Esta ação não pode ser desfeita.', function () { document.getElementById('form-apagar-pendentes').submit(); }, { titulo: 'Apagar todos os Pendentes', textoConfirmar: 'Sim, apagar todos', corBotao: 'danger' })">
+                    <i class="fas fa-trash-alt"></i> Apagar todos os pendentes
+                </button>
+            </form>
+            {% endif %}
+        </div>
     </div>
 
     <!-- Card EMITIDOS -->

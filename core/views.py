@@ -17,8 +17,11 @@ from .forms import ApoliceForm
 from .importacao_anbima_antigo import processar_planilha_anbima
 from .odonto import ler_relatorio_odonto, preparar_linhas_odonto, _sem_acento as _texto_comparavel
 # Cadastro/atualizacao automatica do cliente na importacao (a chave e o CPF/CNPJ)
-from .clientes_sync import sincronizar_cliente, dados_do_cliente
+from .clientes_sync import (dados_do_cliente, documento_canonico, levar_registro_para_clientes,
+                            sincronizar_cliente, so_vai_para_clientes_ao_emitir)
 from .auditoria import registrar_auditoria_backend
+from . import consulta_cnpj_fila
+from validate_docbr import CNPJ
 from .views_vendas import ORIGENS_EMISSAO, _parse_date, _parse_float, _parse_int, _usuario_pode_excluir
 import pandas as pd
 from datetime import datetime, date
@@ -414,6 +417,7 @@ def producao_formularios_painel(request, agrupamento_id):
         'valor_emitidos': valor_emitidos,
         # Importados e Pendentes: Editor já apaga (mesma regra da lista); Leitor só consulta.
         'pode_apagar_importados': _nivel_formulario(request.user, agrupamento) >= 2 and qtd_importados > 0,
+        'pode_apagar_pendentes': _nivel_formulario(request.user, agrupamento) >= 2 and qtd_pendentes > 0,
     })
 
 
@@ -1849,6 +1853,7 @@ def producao_lista_fase(request, agrupamento_id, fase):
                 reg = RegistroProducao(agrupamento=agrupamento, fase='PENDENTES', usuario_cadastro=user.username, mes_producao=mes_atual)
                 criando = True
 
+            cpf_anterior = reg.cpf_cnpj
             reg.cliente = request.POST.get('cliente')
             reg.cpf_cnpj = request.POST.get('cpf_cnpj')
             
@@ -1988,19 +1993,26 @@ def producao_lista_fase(request, agrupamento_id, fase):
             # O card Clientes e a base: o que foi digitado na ficha atualiza
             # o cadastro do cliente (achado pelo CPF/CNPJ) e volta espelhado
             # para o registo, deixando os dois lados sempre iguais.
-            cliente_obj = sincronizar_cliente(
-                cpf_cnpj=reg.cpf_cnpj,
-                nome=reg.cliente,
-                nome_social=reg.nome_social,
-                celular=reg.celular,
-                telefone=reg.telefone,
-                email=reg.email,
-                tipo_pessoa=reg.tipo_pessoa,
-            )
-            reg.cliente_cadastro = cliente_obj
-            if cliente_obj:
-                for campo, valor in dados_do_cliente(cliente_obj).items():
-                    setattr(reg, campo, valor)
+            # Consórcio em Importados/Pendentes: os dados ainda estão sendo tratados, não vão para
+            # Clientes (vão quando o registro for enviado para Emitidos).
+            if so_vai_para_clientes_ao_emitir(agrupamento) and reg.fase.upper() != 'EMITIDOS':
+                reg.cliente_cadastro = None
+                if documento_canonico(cpf_anterior) != documento_canonico(reg.cpf_cnpj):
+                    reg.dados_para_clientes = None   # o endereço da planilha era de outra pessoa
+            else:
+                cliente_obj = sincronizar_cliente(
+                    cpf_cnpj=reg.cpf_cnpj,
+                    nome=reg.cliente,
+                    nome_social=reg.nome_social,
+                    celular=reg.celular,
+                    telefone=reg.telefone,
+                    email=reg.email,
+                    tipo_pessoa=reg.tipo_pessoa,
+                )
+                reg.cliente_cadastro = cliente_obj
+                if cliente_obj:
+                    for campo, valor in dados_do_cliente(cliente_obj).items():
+                        setattr(reg, campo, valor)
 
             reg.save()
             
@@ -2073,8 +2085,10 @@ def producao_lista_fase(request, agrupamento_id, fase):
 
             total_emitidos = 0
             ids_incompletos = []
+            cadastrar_ao_emitir = so_vai_para_clientes_ao_emitir(agrupamento)
+            clientes_enviados, cnpjs_receita = set(), set()
             with transaction.atomic():
-                for reg in registos_pendentes:
+                for reg in registos_pendentes.order_by('id'):
                     # Falta algum campo obrigatório? Fica em Pendentes.
                     if _faltam_campos_emissao(reg):
                         ids_incompletos.append(reg.id)
@@ -2120,11 +2134,24 @@ def producao_lista_fase(request, agrupamento_id, fase):
                     # relacionamento quebra e o mes fica congelado pra sempre.
                     if mes_atual:
                         reg.mes_producao = mes_atual
+                    # Só agora, com o registro tratado, o cliente entra (ou é atualizado) no card Clientes
+                    if cadastrar_ao_emitir:
+                        cliente_obj = levar_registro_para_clientes(reg)
+                        if cliente_obj:
+                            clientes_enviados.add(cliente_obj.id)
+                            documento = documento_canonico(cliente_obj.cpf_cnpj, reg.tipo_pessoa or '')
+                            if len(documento) == 14 and CNPJ().validate(documento):
+                                cnpjs_receita.add(documento)
                     reg.save()
                     total_emitidos += 1
 
+            # CNPJ: a Receita atualiza o cadastro em segundo plano (fora da transação, para não travar o banco)
+            if cnpjs_receita:
+                consulta_cnpj_fila.enfileirar(cnpjs_receita, f'Emitidos - {agrupamento.agrupamento}', user)
+
             if total_emitidos:
-                messages.success(request, f'{total_emitidos} registo(s) enviado(s) para Emitidos!')
+                messages.success(request, f'{total_emitidos} registo(s) enviado(s) para Emitidos!' +
+                                 (f' {len(clientes_enviados)} cliente(s) cadastrado(s)/atualizado(s) em Clientes.' if clientes_enviados else ''))
             elif not ids_duplicados and not ids_incompletos:
                 messages.warning(request, 'Não há registos em Pendentes para enviar para Emitidos.')
 
@@ -2141,16 +2168,17 @@ def producao_lista_fase(request, agrupamento_id, fase):
             return redirect('producao_formularios_painel', agrupamento_id=agrupamento.id)
 
         elif acao == 'apagar_todos':
-            # Card IMPORTADOS do painel: apaga de uma vez tudo que está em Importados deste produto
-            # (Importados só vem de planilha, então dá para importar de novo). Não vale para as outras fases.
-            if fase_banco != 'IMPORTADOS':
-                messages.error(request, 'Apagar todos só está disponível em Importados.')
+            # Cards IMPORTADOS e PENDENTES do painel: apaga de uma vez tudo que está na fase deste produto.
+            # Emitidos nunca é apagado por aqui.
+            if fase_banco not in ('IMPORTADOS', 'PENDENTES'):
+                messages.error(request, 'Apagar todos só está disponível em Importados e Pendentes.')
                 return redirect('producao_lista_fase', agrupamento_id=agrupamento.id, fase=fase)
-            qs_todos = RegistroProducao.objects.filter(agrupamento=agrupamento, fase__iexact='IMPORTADOS')
+            nome_fase = fase_banco.capitalize()
+            qs_todos = RegistroProducao.objects.filter(agrupamento=agrupamento, fase__iexact=fase_banco)
             qtd_todos = qs_todos.count()
             qs_todos.delete()
-            registrar_auditoria_backend(usuario=user, acao="Excluiu", detalhe=f"Apagou todos os Importados de {agrupamento.agrupamento} ({qtd_todos} registos)")
-            messages.success(request, f'{qtd_todos} registo(s) de Importados apagado(s) com sucesso!')
+            registrar_auditoria_backend(usuario=user, acao="Excluiu", detalhe=f"Apagou todos os {nome_fase} de {agrupamento.agrupamento} ({qtd_todos} registos)")
+            messages.success(request, f'{qtd_todos} registo(s) de {nome_fase} apagado(s) com sucesso!')
             return redirect('producao_formularios_painel', agrupamento_id=agrupamento.id)
 
         else:

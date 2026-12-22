@@ -1095,6 +1095,9 @@ class RegistroProducao(models.Model):
         related_name='registros_producao',
         verbose_name='Cliente (cadastro)',
     )
+    # Consórcio: dados da planilha que só existem no card Clientes (endereço), guardados aqui enquanto o
+    # registro está em Importados/Pendentes e levados para lá quando ele é enviado para Emitidos.
+    dados_para_clientes = models.JSONField(null=True, blank=True, editable=False)
     
     # --- Dados da Agência (Preenchidos na hora da importação) ---
     grupo = models.CharField('Grupo', max_length=100, null=True, blank=True)

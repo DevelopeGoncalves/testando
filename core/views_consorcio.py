@@ -2,7 +2,7 @@
 
 Como no Odonto e no Habitacional, a pessoa escolhe qual coluna da planilha alimenta cada campo do
 Bloco Apólice (ou digita um valor fixo) e o padrão fica salvo. Os dados dos clientes vão para o card
-Base > Formulários > Clientes (achados pelo CPF/CNPJ) e o registro do Consórcio aponta para esse cliente."""
+Base > Formulários > Clientes (achados pelo CPF/CNPJ) só quando o registro é enviado para Emitidos."""
 import os
 import re
 import uuid
@@ -16,11 +16,9 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
-from validate_docbr import CNPJ
 
 from .auditoria import registrar_auditoria_backend
-from . import consulta_cnpj_fila
-from .clientes_sync import dados_do_cliente, documento_canonico, sincronizar_cliente
+from .clientes_sync import buscar_cliente, dados_do_cliente, documento_canonico
 from .models import (Agrupamento, Cliente, CompatibilidadeSeguradoraConsorcio, ParametrizacaoConsorcio, Produto, Ramo,
                      RegistroProducao, Seguradora, TipoDocumento)
 from .views import _nivel_formulario, _texto_comparavel, ler_excel_robusto
@@ -334,9 +332,8 @@ def consorcio_importar(request):
         return v or m['fixo']
 
     total = {'importados': 0, 'duplicados': 0, 'sem_documento': 0, 'sem_cpf_cnpj': 0, 'linhas_vazias': 0}
-    cnpjs = set()
     nao_achou = {'seguradora': set(), 'grupo_ramo': set(), 'tipo_documento': set()}
-    clientes_ligados = 0
+    ja_clientes = set()
     with transaction.atomic():
         for _, row in df.iterrows():
             if all(not str(v).strip() for v in row.tolist()):
@@ -363,32 +360,32 @@ def consorcio_importar(request):
                 tipo_txt = 'Pessoa Jurídica' if len(digitos) == 14 else 'Pessoa Física'
             else:
                 total['sem_cpf_cnpj'] += 1
-            if len(digitos) == 14 and CNPJ().validate(digitos):
-                cnpjs.add(digitos)
 
             nome = valor(row, 'cliente')
             celular, telefone = _so_digitos(valor(row, 'celular')), _so_digitos(valor(row, 'telefone'))
             if len(telefone) == 11 and not celular:       # 11 dígitos = celular com DDD (Telefone guarda 10)
                 celular, telefone = telefone, ''
-            cliente_obj = sincronizar_cliente(
-                cpf_cnpj=digitos, nome=nome, nome_social=valor(row, 'nome_social'),
-                celular=celular, telefone=telefone, email=valor(row, 'email'), tipo_pessoa=tipo_txt,
-                endereco=_endereco(valor, row), receita_manda_no_nome=True)
             dados_cliente = {
                 'tipo_pessoa': tipo_txt[:50], 'cpf_cnpj': digitos[:50], 'cliente': nome[:200],
                 'nome_social': valor(row, 'nome_social')[:200], 'celular': celular[:50],
                 'telefone': telefone[:50], 'email': valor(row, 'email')[:150],
             }
-            if cliente_obj:
-                dados_cliente.update(dados_do_cliente(cliente_obj))
-                clientes_ligados += 1
+            # Importado NÃO grava em Clientes (só ao ser enviado para Emitidos). Quem já é cliente empresta
+            # do cadastro apenas o que a planilha não trouxe.
+            existente = buscar_cliente(digitos, tipo_txt) if digitos else None
+            if existente:
+                for campo, atual in dados_do_cliente(existente).items():
+                    if campo != 'cpf_cnpj' and not dados_cliente.get(campo):
+                        dados_cliente[campo] = atual
+                ja_clientes.add(existente.id)
+            endereco = {k: v for k, v in _endereco(valor, row).items() if v}
             try:
                 with transaction.atomic():
                     RegistroProducao.objects.create(
                         agrupamento=ag, fase='IMPORTADOS', usuario_cadastro=request.user.username,
                         mes_producao=mes_producao, seguradora=seg, grupo_ramo=ramo, tipo_documento=td,
                         documento=documento[:limites.get('documento', 100)], endosso='',
-                        observacoes=valor(row, 'observacoes'), cliente_cadastro=cliente_obj, **dados_cliente)
+                        observacoes=valor(row, 'observacoes'), dados_para_clientes=endereco or None, **dados_cliente)
                     total['importados'] += 1
             except IntegrityError:
                 total['duplicados'] += 1
@@ -397,9 +394,6 @@ def consorcio_importar(request):
         os.remove(caminho)
     except OSError:
         pass
-    # CNPJ: o card Clientes é atualizado direto da Receita, em segundo plano (respeita o limite da API)
-    cnpjs_na_fila = consulta_cnpj_fila.enfileirar(
-        cnpjs, 'Consórcio - ' + request.POST.get('arquivo', ''), request.user) if cnpjs else 0
     registrar_auditoria_backend(usuario=request.user, acao="Importou", detalhe=f"Consórcio ({total['importados']} registos)")
-    return JsonResponse({'ok': True, **total, 'clientes_ligados': clientes_ligados, 'cnpjs_na_fila': cnpjs_na_fila,
+    return JsonResponse({'ok': True, **total, 'ja_clientes': len(ja_clientes),
                          'nao_achou': {k: sorted(v)[:15] for k, v in nao_achou.items() if v}})
