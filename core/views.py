@@ -1662,23 +1662,38 @@ def _ids_duplicados_no_lote(fase_origem, agrupamento):
     ).prefetch_related('endossos_extras')
 
     fase_seguinte = 'PENDENTES' if fase_origem.upper() == 'IMPORTADOS' else 'EMITIDOS'
-    chaves_ja_existentes = set(
-        RegistroProducao.objects.filter(agrupamento=agrupamento, fase__iexact=fase_seguinte)
-        .exclude(chave_unica__isnull=True).exclude(chave_unica='')
-        .values_list('chave_unica', flat=True)
-    )
+    existentes = RegistroProducao.objects.filter(agrupamento=agrupamento, fase__iexact=fase_seguinte)
+    # Consórcio: a chave não leva Grupo/Ramo. É remontada aqui porque os registros
+    # gravados antes dessa regra ainda têm o ramo na "chave_unica" guardada.
+    sem_ramo = RegistroProducao.chave_ignora_ramo(agrupamento)
+    if sem_ramo:
+        chaves_ja_existentes = {
+            RegistroProducao.montar_chave_unica(seg, None, td, doc, end)
+            for seg, td, doc, end in existentes.values_list(
+                'seguradora_id', 'tipo_documento_id', 'documento', 'endosso')
+        }
+    else:
+        chaves_ja_existentes = set(
+            existentes.exclude(chave_unica__isnull=True).exclude(chave_unica='')
+            .values_list('chave_unica', flat=True)
+        )
 
     contagem = {}
     dono_da_chave = {}
 
     for reg in registros:
-        chaves_deste_registro = [reg.chave_unica]
+        ramo_id = None if sem_ramo else reg.grupo_ramo_id
+        if sem_ramo:
+            chaves_deste_registro = [RegistroProducao.montar_chave_unica(
+                reg.seguradora_id, None, reg.tipo_documento_id, reg.documento, reg.endosso)]
+        else:
+            chaves_deste_registro = [reg.chave_unica]
 
         # Ao emitir, cada endosso adicional vira um registo próprio
         if fase_origem.upper() == 'PENDENTES':
             for extra in reg.endossos_extras.all():
                 chaves_deste_registro.append(RegistroProducao.montar_chave_unica(
-                    reg.seguradora_id, reg.grupo_ramo_id, reg.tipo_documento_id, reg.documento, extra.endosso
+                    reg.seguradora_id, ramo_id, reg.tipo_documento_id, reg.documento, extra.endosso
                 ))
 
         for chave in chaves_deste_registro:
@@ -1732,11 +1747,13 @@ CAMPOS_OBRIGATORIOS_EMISSAO = [
 ]
 
 
-def _faltam_campos_emissao(reg):
+def _faltam_campos_emissao(reg, sem_ramo=False):
     """Retorna a lista de campos obrigatórios que estão VAZIOS neste registro.
     Lista vazia = registro completo (pode emitir)."""
     faltando = []
     for nome in CAMPOS_OBRIGATORIOS_EMISSAO:
+        if sem_ramo and nome == 'grupo_ramo':   # Consórcio: Grupo/Ramo é opcional
+            continue
         try:
             campo = RegistroProducao._meta.get_field(nome)
         except Exception:
@@ -1885,20 +1902,29 @@ def producao_lista_fase(request, agrupamento_id, fase):
 
             # COMENTADO POR HENRIQUE A PEDIDO DE ADRIEL
             if reg.fase.upper() == 'PENDENTES':
-                nova_chave = RegistroProducao.montar_chave_unica(
-                    reg.seguradora_id, reg.grupo_ramo_id, reg.tipo_documento_id, reg.documento, reg.endosso
-                )
-                ja_existe = RegistroProducao.objects.filter(
-                    agrupamento=agrupamento, fase__iexact='PENDENTES', chave_unica=nova_chave
-                ).exclude(id=reg.id).exists()
-                if ja_existe:
-                    erro = ('Já existe um registo em Pendentes com a mesma Seguradora, Grupo/Ramo, '
-                            'Tipo de Documento, Documento e Endosso. Altere um desses campos antes de guardar.')
+                sem_ramo = RegistroProducao.chave_ignora_ramo(agrupamento)
+                pendentes = RegistroProducao.objects.filter(agrupamento=agrupamento, fase__iexact='PENDENTES')
+                if sem_ramo:   # Consórcio: compara os campos, sem Grupo/Ramo
+                    iguais = pendentes.filter(
+                        seguradora_id=reg.seguradora_id, tipo_documento_id=reg.tipo_documento_id,
+                        documento__iexact=(reg.documento or '').strip(), endosso__iexact=reg.endosso,
+                    )
+                    campos_chave = ['seguradora', 'tipo_documento', 'documento']
+                    nomes_chave = 'Seguradora, Tipo de Documento e Documento'
+                else:
+                    iguais = pendentes.filter(chave_unica=RegistroProducao.montar_chave_unica(
+                        reg.seguradora_id, reg.grupo_ramo_id, reg.tipo_documento_id, reg.documento, reg.endosso
+                    ))
+                    campos_chave = ['seguradora', 'grupo_ramo', 'tipo_documento', 'documento', 'endosso']
+                    nomes_chave = 'Seguradora, Grupo/Ramo, Tipo de Documento, Documento e Endosso'
+                if iguais.exclude(id=reg.id).exists():
+                    erro = (f'Já existe um registo em Pendentes com a mesma {nomes_chave}. '
+                            'Altere um desses campos antes de guardar.')
                     if is_ajax:
                         return JsonResponse({
                             'sucesso': False,
                             'erro': erro,
-                            'campos_duplicados': ['seguradora', 'grupo_ramo', 'tipo_documento', 'documento', 'endosso'],
+                            'campos_duplicados': campos_chave,
                         }, status=409)
                     messages.error(request, erro)
                     return redirect('producao_lista_fase', agrupamento_id=agrupamento.id, fase=fase)
@@ -2086,11 +2112,12 @@ def producao_lista_fase(request, agrupamento_id, fase):
             total_emitidos = 0
             ids_incompletos = []
             cadastrar_ao_emitir = so_vai_para_clientes_ao_emitir(agrupamento)
+            eh_consorcio_ag = RegistroProducao.chave_ignora_ramo(agrupamento)
             clientes_enviados, cnpjs_receita = set(), set()
             with transaction.atomic():
                 for reg in registos_pendentes.order_by('id'):
                     # Falta algum campo obrigatório? Fica em Pendentes.
-                    if _faltam_campos_emissao(reg):
+                    if _faltam_campos_emissao(reg, eh_consorcio_ag):
                         ids_incompletos.append(reg.id)
                         continue
                     endossos = list(reg.endossos_extras.all())
@@ -2224,7 +2251,7 @@ def producao_lista_fase(request, agrupamento_id, fase):
 
     # Pendentes incompletos (falta algum campo obrigatório) ficam destacados.
     if fase_banco == 'PENDENTES':
-        ids_sem_seguradora = set(r.id for r in registros if _faltam_campos_emissao(r))
+        ids_sem_seguradora = set(r.id for r in registros if _faltam_campos_emissao(r, RegistroProducao.chave_ignora_ramo(agrupamento)))
     else:
         ids_sem_seguradora = set()
 

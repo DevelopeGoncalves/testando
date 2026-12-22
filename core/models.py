@@ -1144,10 +1144,17 @@ class RegistroProducao(models.Model):
             (endosso or '').strip().upper(),
         ]
         return '&'.join(partes)
+    # No Consórcio o Grupo/Ramo NÃO faz parte da chave (e pode ficar em branco)
+    @staticmethod
+    def chave_ignora_ramo(agrupamento):
+        nome = (getattr(agrupamento, 'agrupamento', '') or '').lower()
+        return 'cons' in nome
+
     # salva o nao duplicar 
     def save(self, *args, **kwargs):
+        ramo_id = None if RegistroProducao.chave_ignora_ramo(self.agrupamento) else self.grupo_ramo_id
         self.chave_unica = RegistroProducao.montar_chave_unica(
-            self.seguradora_id, self.grupo_ramo_id, self.tipo_documento_id, self.documento, self.endosso
+            self.seguradora_id, ramo_id, self.tipo_documento_id, self.documento, self.endosso
         )
         super().save(*args, **kwargs)
 
