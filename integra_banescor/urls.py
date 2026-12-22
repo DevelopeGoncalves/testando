@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.urls import path
-from core import views, views_vendas, views_usuarios, views_base_formularios, views_favoritos, views_links, views_consulta_cnpj, views_consorcio
+from core import views, views_vendas, views_usuarios, views_base_formularios, views_favoritos, views_links, views_consulta_cnpj, views_consorcio, views_extrato_consorcio
 from django.contrib.auth import views as auth_views
 
 
@@ -167,6 +167,11 @@ urlpatterns = [
     path('administracao/usuarios/excluir/', views_usuarios.excluir_usuarios, name='excluir_usuarios'),
 
     path('financeiro/processamentos/habitacional', views.financeiro_habitacional, name='financeiro_habitacional'),
+    path('financeiro/processamentos/extrato-consorcio/', views_extrato_consorcio.importacao, name='extrato_consorcio_importacao'),
+    path('financeiro/processamentos/extrato-consorcio/colunas/', views_extrato_consorcio.colunas, name='extrato_consorcio_colunas'),
+    path('financeiro/processamentos/extrato-consorcio/importar/', views_extrato_consorcio.importar, name='extrato_consorcio_importar'),
+    path('financeiro/formularios/extrato-consorcio/', views_extrato_consorcio.painel, name='extrato_consorcio_painel'),
+    path('financeiro/formularios/extrato-consorcio/<slug:slug>/', views_extrato_consorcio.lista, name='extrato_consorcio_lista'),
     path('financeiro/habitacional/exportar-txt/', views.exportar_txt_habitacional, name='exportar_txt_habitacional'),
     path('financeiro/habitacional/processar/', views.processar_mensal_habitacional, name='processar_mensal_habitacional'),
 

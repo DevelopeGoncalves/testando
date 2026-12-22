@@ -1,0 +1,32 @@
+{% extends 'core/layout.html' %}
+{% block title %}Extrato Consórcio Base{% endblock %}
+{% block breadcrumb %}
+    <span style="font-size: 1rem; font-weight: normal;">
+        <a href="{% url 'home' %}" class="text-primary text-decoration-none">Financeiro</a>
+        <span class="text-primary">/</span>
+        <a href="{% url 'financeiro_formularios' %}" class="text-primary text-decoration-none">Formulários</a>
+        <span class="text-primary">/</span>
+        <span class="text-primary">Extrato Consórcio Base</span>
+    </span>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid pt-3">
+    <h4 class="text-secondary border-bottom pb-2 mb-4"><i class="fas fa-file-invoice-dollar"></i> Extrato Consórcio Base</h4>
+    <div class="row">
+        {% for card in cards %}
+        <div class="col-lg-3 col-6">
+            <a href="{% url 'extrato_consorcio_lista' card.slug %}" class="link-card">
+                <div class="card card-menu mb-4">
+                    <div class="card-body text-center p-4">
+                        <i class="fas {{ card.icone }} fa-3x mb-3 text-{{ card.cor }}"></i>
+                        <h5 class="card-title text-dark fw-bold">{{ card.titulo }}</h5>
+                        <p class="fs-3 fw-bold text-{{ card.cor }} mb-0">{{ card.total }}</p>
+                    </div>
+                </div>
+            </a>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

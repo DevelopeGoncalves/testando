@@ -1,0 +1,128 @@
+{% extends 'core/layout.html' %}
+{% block title %}Extrato Consórcio{% endblock %}
+{% block breadcrumb %}
+    <span style="font-size: 1rem; font-weight: normal;">
+        <a href="{% url 'home' %}" class="text-primary text-decoration-none">Financeiro</a>
+        <span class="text-primary">/</span>
+        <a href="{% url 'financeiro_processamentos' %}" class="text-primary text-decoration-none">Processamentos</a>
+        <span class="text-primary">/</span>
+        <span class="text-primary">Extrato Consórcio</span>
+    </span>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid pt-3" style="max-width: 900px;">
+    <h4 class="text-secondary border-bottom pb-2"><i class="fas fa-file-import"></i> Importar Extrato Consórcio</h4>
+    {% if not pode_importar %}
+    <div class="alert alert-info">Seu nível de acesso permite apenas consultar.</div>
+    {% else %}
+    <form id="form-extrato" class="card border-0 shadow-sm">
+        {% csrf_token %}
+        <input type="hidden" name="token" id="token">
+        <div class="card-body">
+            <label class="fw-bold small mb-1" for="arquivo">1. Planilha (.xlsx, .xls ou .csv)</label>
+            <input type="file" class="form-control mb-3" id="arquivo" accept=".xlsx,.xls,.csv">
+
+            <div id="passo-colunas" class="d-none">
+                <div class="row g-3 mb-3">
+                    <div class="col-md-8"><label class="fw-bold small mb-1" for="aba">Aba</label><select class="form-select" name="aba" id="aba"></select></div>
+                    <div class="col-md-4"><label class="fw-bold small mb-1" for="linha">Linha dos títulos das colunas</label><input type="number" min="1" class="form-control" name="linha" id="linha"></div>
+                </div>
+                <label class="fw-bold small mb-1">2. As duas colunas que formam a chave (não deixa duplicar)</label>
+                <div class="row g-3 mb-3">
+                    <div class="col-md-6"><select class="form-select" name="coluna1" id="coluna1"></select><div class="form-text" id="ex1"></div></div>
+                    <div class="col-md-6"><select class="form-select" name="coluna2" id="coluna2"></select><div class="form-text" id="ex2"></div></div>
+                </div>
+                <p class="text-muted small" id="total-linhas"></p>
+                <button type="submit" class="btn btn-success" id="btn-importar"><i class="fas fa-upload me-1"></i> Importar</button>
+            </div>
+            <div id="resultado" class="alert mt-3 d-none mb-0"></div>
+        </div>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const form = document.getElementById('form-extrato');
+    if (!form) return;
+    const el = id => document.getElementById(id);
+    let colunas = [], nomeArquivo = '';
+
+    function avisar(texto, tipo) {
+        const r = el('resultado');
+        r.className = 'alert mt-3 mb-0 alert-' + tipo;
+        r.textContent = texto;
+    }
+    function enviar(url, dados) {
+        dados.append('csrfmiddlewaretoken', form.querySelector('[name=csrfmiddlewaretoken]').value);
+        return fetch(url, {method: 'POST', body: dados}).then(r => r.json());
+    }
+    function opcoes(select, nomes, valor) {
+        select.replaceChildren(...nomes.map(n => new Option(n, n)));
+        if (nomes.includes(valor)) select.value = valor;
+    }
+    function exemplos() {
+        [1, 2].forEach(i => {
+            const c = colunas.find(x => x.nome === el('coluna' + i).value);
+            el('ex' + i).textContent = c ? 'Ex.: ' + c.exemplos.join(' | ') : '';
+        });
+    }
+    function lerColunas(dados) {
+        el('resultado').className = 'alert d-none';
+        el('passo-colunas').classList.remove('d-none');
+        el('btn-importar').disabled = true;
+        enviar("{% url 'extrato_consorcio_colunas' %}", dados).then(r => {
+            if (r.token) el('token').value = r.token;
+            if (r.abas) opcoes(el('aba'), r.abas, r.aba);
+            if (!r.ok) { avisar(r.erro, 'danger'); return; }
+            const antes = [el('coluna1').value, el('coluna2').value];
+            colunas = r.colunas;
+            const nomes = colunas.map(c => c.nome);
+            [0, 1].forEach(i => opcoes(el('coluna' + (i + 1)), nomes,
+                [antes[i], r.sugestao[i], nomes[i]].find(n => nomes.includes(n))));
+            el('linha').value = r.linha;
+            el('total-linhas').textContent = r.linhas + ' linha(s) nessa aba.';
+            el('btn-importar').disabled = false;
+            exemplos();
+        }).catch(() => avisar('Erro de comunicação com o servidor.', 'danger'));
+    }
+    function reler(manterLinha) {
+        const d = new FormData();
+        d.append('token', el('token').value);
+        d.append('aba', el('aba').value);
+        if (manterLinha) d.append('linha', el('linha').value);
+        lerColunas(d);
+    }
+
+    el('arquivo').addEventListener('change', function () {
+        if (!this.files.length) return;
+        nomeArquivo = this.files[0].name;
+        el('token').value = '';
+        const d = new FormData();
+        d.append('arquivo', this.files[0]);
+        lerColunas(d);
+    });
+    el('aba').addEventListener('change', () => reler(false));
+    el('linha').addEventListener('change', () => reler(true));
+    el('coluna1').addEventListener('change', exemplos);
+    el('coluna2').addEventListener('change', exemplos);
+
+    form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const d = new FormData(form);
+        d.append('arquivo', nomeArquivo);
+        el('btn-importar').disabled = true;
+        avisar('Importando...', 'info');
+        enviar("{% url 'extrato_consorcio_importar' %}", d).then(r => {
+            if (!r.ok) { avisar(r.erro, 'danger'); el('btn-importar').disabled = false; return; }
+            avisar(`${r.importados} importado(s); ${r.duplicados} já existiam (não duplicados); ${r.sem_chave} sem as duas colunas da chave.`, 'success');
+            el('passo-colunas').classList.add('d-none');
+            el('arquivo').value = '';
+        }).catch(() => { avisar('Erro de comunicação com o servidor.', 'danger'); el('btn-importar').disabled = false; });
+    });
+})();
+</script>
+{% endblock %}

@@ -324,7 +324,12 @@
                                     
                                     <div class="d-flex align-items-center mb-2 mt-3">
                                         <input type="range" name="{{ form.fin_proc_habitacional.name }}" id="{{ form.fin_proc_habitacional.id_for_label }}" class="slider-switch child-slider me-2 val-{{ form.fin_proc_habitacional.value|default:0 }}" min="0" max="3" value="{{ form.fin_proc_habitacional.value|default:0 }}">
-                                        <label class="mb-0 label-cinza" style="cursor: pointer;" for="{{ form.fin_proc_habitacional.id_for_label }}">Processamentos</label>
+                                        <label class="mb-0 label-cinza" style="cursor: pointer;" for="{{ form.fin_proc_habitacional.id_for_label }}">Proc. Habitacional</label>
+                                    </div>
+
+                                    <div class="d-flex align-items-center mb-2 mt-3">
+                                        <input type="range" name="{{ form.fin_proc_extrato_consorcio.name }}" id="{{ form.fin_proc_extrato_consorcio.id_for_label }}" class="slider-switch child-slider me-2 val-{{ form.fin_proc_extrato_consorcio.value|default:0 }}" min="0" max="3" value="{{ form.fin_proc_extrato_consorcio.value|default:0 }}">
+                                        <label class="mb-0 label-cinza" style="cursor: pointer;" for="{{ form.fin_proc_extrato_consorcio.id_for_label }}">Proc. Extrato Consórcio</label>
                                     </div>
 
                                     <div class="d-flex align-items-center mb-2 mt-3">

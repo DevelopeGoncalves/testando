@@ -1045,6 +1045,7 @@ class PerfilUsuario(models.Model):
     # PERMISSÕES FINANCEIRO
     fin_form = models.IntegerField('Fin_Form', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
     fin_proc_habitacional = models.IntegerField('Fin_Proc_Habitacional', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
+    fin_proc_extrato_consorcio = models.IntegerField('Fin_Proc_Extrato_Consorcio', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
     fin_rel = models.IntegerField('Fin_Rel', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
 
     # PERMISSÕES ADMINISTRAÇÃO E AUDITORIA
@@ -1444,3 +1445,33 @@ class ConsultaCnpj(models.Model):
     def cnpj_formatado(self):
         c = self.cnpj
         return f'{c[:2]}.{c[2:5]}.{c[5:8]}/{c[8:12]}-{c[12:]}' if len(c) == 14 else c
+
+
+class ExtratoConsorcio(models.Model):
+    """Financeiro: linhas da planilha do Extrato Consórcio. As duas colunas escolhidas na importação formam
+    a chave que impede duplicar."""
+    SITUACOES = [
+        ('IMPORTADOS', 'Importados'),
+        ('PENDENTES', 'Pendentes'),
+        ('NAO_PAGOS', 'Não Pagos'),
+        ('PAGOS', 'Pagos'),
+    ]
+    situacao = models.CharField('Situação', max_length=20, choices=SITUACOES, default='IMPORTADOS', db_index=True)
+    chave = models.CharField('Chave única', max_length=500, unique=True)
+    coluna1 = models.CharField('Coluna da chave 1', max_length=150)
+    coluna2 = models.CharField('Coluna da chave 2', max_length=150)
+    valor1 = models.CharField('Valor da chave 1', max_length=200)
+    valor2 = models.CharField('Valor da chave 2', max_length=200)
+    dados = models.JSONField('Linha da planilha', default=dict)
+    busca = models.TextField(blank=True, editable=False)
+    arquivo = models.CharField('Arquivo', max_length=255, blank=True)
+    usuario = models.CharField('Importado por', max_length=150, blank=True)
+    importado_em = models.DateTimeField('Importado em', auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+        verbose_name = 'Extrato Consórcio'
+        verbose_name_plural = 'Extrato Consórcio'
+
+    def __str__(self):
+        return f'{self.valor1} / {self.valor2}'

@@ -1,0 +1,75 @@
+{% extends 'core/layout.html' %}
+{% block title %}Extrato Consórcio - {{ titulo }}{% endblock %}
+{% block breadcrumb %}
+    <span style="font-size: 1rem; font-weight: normal;">
+        <a href="{% url 'home' %}" class="text-primary text-decoration-none">Financeiro</a>
+        <span class="text-primary">/</span>
+        <a href="{% url 'financeiro_formularios' %}" class="text-primary text-decoration-none">Formulários</a>
+        <span class="text-primary">/</span>
+        <span class="text-primary">Extrato Consórcio - {{ titulo }}</span>
+    </span>
+{% endblock %}
+
+{% block content %}
+<style>.rolagem-extrato { max-height: calc(100vh - 290px); overflow: auto; } .rolagem-extrato th { position: sticky; top: 0; background: #f8f9fa; }</style>
+<div class="container-fluid pt-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center border-bottom pb-2 mb-3 gap-2">
+        <h4 class="text-secondary mb-0">{{ titulo }} <span class="badge bg-secondary">{{ pagina.paginator.count }}</span></h4>
+        <a href="{% url 'extrato_consorcio_painel' %}" class="btn btn-outline-secondary btn-sm"><i class="fas fa-arrow-left me-1"></i> Voltar</a>
+    </div>
+    <form method="get" class="d-flex gap-2 mb-3" style="max-width: 480px;">
+        <input type="search" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Pesquisar em qualquer coluna...">
+        <button class="btn btn-primary btn-sm">Pesquisar</button>
+    </form>
+    <form method="post" onsubmit="return confirmarAcao(event)">
+        {% csrf_token %}
+        <input type="hidden" name="q" value="{{ q }}">
+        {% if pode_mover %}
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            {% for slug, nome in destinos %}
+            <button class="btn btn-outline-primary btn-sm" name="acao" value="mover:{{ slug }}">Enviar para {{ nome }}</button>
+            {% endfor %}
+            {% if pode_apagar %}<button class="btn btn-outline-danger btn-sm" name="acao" value="apagar"><i class="fas fa-trash me-1"></i> Apagar</button>{% endif %}
+            <label class="small ms-2"><input type="checkbox" name="todos" value="1" id="todos"> Aplicar a todos os {{ pagina.paginator.count }}</label>
+        </div>
+        {% endif %}
+        <div class="rolagem-extrato card border-0 shadow-sm">
+            <table class="table table-sm table-hover mb-0 text-nowrap">
+                <thead><tr>
+                    {% if pode_mover %}<th><input type="checkbox" title="Selecionar a página" onclick="document.querySelectorAll('[name=ids]').forEach(c => c.checked = this.checked)"></th>{% endif %}
+                    {% for c in colunas %}<th>{{ c }}</th>{% endfor %}
+                </tr></thead>
+                <tbody>
+                    {% for r, valores in linhas %}
+                    <tr>
+                        {% if pode_mover %}<td><input type="checkbox" name="ids" value="{{ r.id }}"></td>{% endif %}
+                        {% for v in valores %}<td>{{ v }}</td>{% endfor %}
+                    </tr>
+                    {% empty %}
+                    <tr><td class="text-center text-muted py-4">Nenhum registo.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </form>
+    {% if pagina.has_other_pages %}
+    <div class="d-flex justify-content-center align-items-center gap-3 mt-2">
+        {% if pagina.has_previous %}<a href="?page={{ pagina.previous_page_number }}&q={{ q|urlencode }}">&laquo; Anterior</a>{% endif %}
+        <span class="small text-muted">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+        {% if pagina.has_next %}<a href="?page={{ pagina.next_page_number }}&q={{ q|urlencode }}">Próxima &raquo;</a>{% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function confirmarAcao(event) {
+    const todos = document.getElementById('todos');
+    const marcados = document.querySelectorAll('[name=ids]:checked').length;
+    if (!marcados && !(todos && todos.checked)) { alert('Selecione pelo menos um registo.'); return false; }
+    const qtd = todos.checked ? {{ pagina.paginator.count }} : marcados;
+    return event.submitter.value !== 'apagar' || confirm(`Apagar ${qtd} registo(s)? Não dá para desfazer.`);
+}
+</script>
+{% endblock %}

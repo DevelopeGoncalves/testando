@@ -53,7 +53,11 @@ CATALOGO_FAVORITOS = [
     {'chave': 'prodproc_habitacional', 'aba': 'Produção > Processamentos', 'titulo': 'Habitacional', 'subtitulo': 'Enviar planilha de dados', 'icone': 'fas fa-cog', 'rota': 'producao_habitacional_import', 'permissao': 'prod_proc_habitacional'},
     {'chave': 'prodproc_odonto', 'aba': 'Produção > Processamentos', 'titulo': 'Odonto', 'subtitulo': 'Enviar planilha de dados', 'icone': 'fas fa-cog', 'rota': 'producao_odonto_import', 'permissao': 'prod_proc_odonto'},
 
+    # ---- Financeiro > Formulários ----
+    {'chave': 'finform_extrato_consorcio', 'aba': 'Financeiro > Formulários', 'titulo': 'Extrato Consórcio Base', 'subtitulo': 'Importados, pendentes, não pagos e pagos', 'icone': 'fas fa-file-invoice-dollar', 'rota': 'extrato_consorcio_painel', 'permissao': 'fin_form'},
+
     # ---- Financeiro > Processamentos ----
+    {'chave': 'finproc_extrato_consorcio', 'aba': 'Financeiro > Processamentos', 'titulo': 'Extrato Consórcio', 'subtitulo': 'Importar a planilha do extrato', 'icone': 'fas fa-file-invoice-dollar', 'rota': 'extrato_consorcio_importacao', 'permissao': 'fin_proc_extrato_consorcio'},
     {'chave': 'finproc_habitacional', 'aba': 'Financeiro > Processamentos', 'titulo': 'Habitacional', 'subtitulo': 'Processar dados do Habitacional', 'icone': 'fas fa-wallet', 'rota': 'financeiro_habitacional', 'permissao': 'fin_proc_habitacional'},
 
     # ---- Administração > Estagiários ----
