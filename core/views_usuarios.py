@@ -47,7 +47,7 @@ PERMISSOES_CAMPOS = [
     'prod_proc_saude', 'prod_proc_habitacional', 'prod_proc_basenovo', 'prod_proc_anbima', 'prod_rel',
     
     # FINANCEIRO
-    'fin_form', 'fin_proc_habitacional', 'fin_proc_extrato_consorcio', 'fin_rel',
+    'fin_form', 'fin_proc_habitacional', 'fin_proc_extrato_consorcio', 'fin_proc_extrato_banescap', 'fin_rel',
     
     # ADMINISTRAÇÃO E AUDITORIA
     'admin_usuario', 'admin_listaestagiarios', 'admin_feriasestagiarios', 'aud'

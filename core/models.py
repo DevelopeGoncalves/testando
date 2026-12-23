@@ -1046,6 +1046,7 @@ class PerfilUsuario(models.Model):
     fin_form = models.IntegerField('Fin_Form', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
     fin_proc_habitacional = models.IntegerField('Fin_Proc_Habitacional', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
     fin_proc_extrato_consorcio = models.IntegerField('Fin_Proc_Extrato_Consorcio', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
+    fin_proc_extrato_banescap = models.IntegerField('Fin_Proc_Extrato_Banescap', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
     fin_rel = models.IntegerField('Fin_Rel', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
 
     # PERMISSÕES ADMINISTRAÇÃO E AUDITORIA
@@ -1057,6 +1058,11 @@ class PerfilUsuario(models.Model):
 
     def __str__(self):
         return f"{self.usuario.username}"
+
+# Produtos (trecho do nome do Agrupamento) que usam o fluxo do Consórcio: só o Bloco Apólice, Grupo/Ramo fora
+# da chave e cliente gravado em Clientes apenas ao enviar para Emitidos.
+TRECHOS_SO_APOLICE = ('cons', 'banescap')
+
 
 class RegistroProducao(models.Model):
     # --- Controles de Sistema ---
@@ -1145,11 +1151,11 @@ class RegistroProducao(models.Model):
             (endosso or '').strip().upper(),
         ]
         return '&'.join(partes)
-    # No Consórcio o Grupo/Ramo NÃO faz parte da chave (e pode ficar em branco)
+    # No Consórcio e no Banescap o Grupo/Ramo NÃO faz parte da chave (e pode ficar em branco)
     @staticmethod
     def chave_ignora_ramo(agrupamento):
         nome = (getattr(agrupamento, 'agrupamento', '') or '').lower()
-        return 'cons' in nome
+        return any(trecho in nome for trecho in TRECHOS_SO_APOLICE)
 
     # salva o nao duplicar 
     def save(self, *args, **kwargs):
@@ -1254,8 +1260,8 @@ class ParametrizacaoOdonto(models.Model):
         unique_together = [('origem', 'campo_sistema')]
 
 
-class ParametrizacaoConsorcio(models.Model):
-    """Padrão salvo da importação do Consórcio: qual coluna da planilha (ou valor fixo) alimenta cada campo."""
+class ParametrizacaoImportacaoBase(models.Model):
+    """Padrão salvo da importação: qual coluna da planilha (ou valor fixo) alimenta cada campo."""
     campo_sistema = models.CharField(max_length=100, unique=True)
     coluna_excel = models.CharField(max_length=150, blank=True, null=True)
     valor_fixo = models.CharField(max_length=150, blank=True, null=True)
@@ -1264,12 +1270,23 @@ class ParametrizacaoConsorcio(models.Model):
         return self.campo_sistema
 
     class Meta:
+        abstract = True
+
+
+class ParametrizacaoConsorcio(ParametrizacaoImportacaoBase):
+    class Meta:
         verbose_name = "Parametrização Consórcio"
         verbose_name_plural = "Parametrizações Consórcio"
 
 
-class CompatibilidadeSeguradoraConsorcio(models.Model):
-    """De-para do Consórcio: o texto que vem na planilha -> a Seguradora cadastrada na base."""
+class ParametrizacaoBanescap(ParametrizacaoImportacaoBase):
+    class Meta:
+        verbose_name = "Parametrização Banescap"
+        verbose_name_plural = "Parametrizações Banescap"
+
+
+class CompatibilidadeSeguradoraBase(models.Model):
+    """De-para: o texto que vem na planilha -> a Seguradora cadastrada na base."""
     nome_planilha = models.CharField("Seguradora da planilha", max_length=150, unique=True)
     seguradora_base = models.ForeignKey('Seguradora', on_delete=models.CASCADE, verbose_name="Seguradora da base")
 
@@ -1277,8 +1294,19 @@ class CompatibilidadeSeguradoraConsorcio(models.Model):
         return f"{self.nome_planilha} -> {self.seguradora_base.seguradora}"
 
     class Meta:
+        abstract = True
+
+
+class CompatibilidadeSeguradoraConsorcio(CompatibilidadeSeguradoraBase):
+    class Meta:
         verbose_name = "Compatibilidade de Seguradora (Consórcio)"
         verbose_name_plural = "Compatibilidades de Seguradora (Consórcio)"
+
+
+class CompatibilidadeSeguradoraBanescap(CompatibilidadeSeguradoraBase):
+    class Meta:
+        verbose_name = "Compatibilidade de Seguradora (Banescap)"
+        verbose_name_plural = "Compatibilidades de Seguradora (Banescap)"
 
 
 """                             HENRIQUE                                                                    """
@@ -1447,8 +1475,8 @@ class ConsultaCnpj(models.Model):
         return f'{c[:2]}.{c[2:5]}.{c[5:8]}/{c[8:12]}-{c[12:]}' if len(c) == 14 else c
 
 
-class ExtratoConsorcio(models.Model):
-    """Financeiro: linhas da planilha do Extrato Consórcio. As duas colunas escolhidas na importação formam
+class ExtratoBase(models.Model):
+    """Financeiro: linhas da planilha de um Extrato (Consórcio ou Banescap). As duas colunas escolhidas na importação formam
     a chave. Chave repetida entra, mas fica presa em Pendentes até ser tratada (por isso não é única no banco)."""
     SITUACOES = [
         ('IMPORTADOS', 'Importados'),
@@ -1462,13 +1490,13 @@ class ExtratoConsorcio(models.Model):
     coluna2 = models.CharField('Coluna da chave 2', max_length=150)
     valor1 = models.CharField('Valor da chave 1', max_length=200)
     valor2 = models.CharField('Valor da chave 2', max_length=200)
-    # Campo da Produção (Consórcio) que cada chave representa; vazio = não existe lá, só serve contra duplicado
+    # Campo da Produção que cada chave representa; vazio = não existe lá, só serve contra duplicado
     campo1 = models.CharField('Chave 1 na Produção', max_length=30, blank=True, default='')
     campo2 = models.CharField('Chave 2 na Produção', max_length=30, blank=True, default='')
     coluna_valor = models.CharField('Coluna de valores', max_length=150, blank=True, default='')
     valor = models.DecimalField('Valor', max_digits=18, decimal_places=6, null=True, blank=True)
     dados = models.JSONField('Linha da planilha', default=dict)
-    # Colunas a mais trazidas do sistema pelo cruzamento do Documento com os Emitidos do Consórcio
+    # Colunas a mais trazidas do sistema pelo cruzamento do Documento com os Emitidos do produto
     cruzamento = models.JSONField('Dados do cliente', default=dict, blank=True)
     arquivo = models.CharField('Arquivo', max_length=255, blank=True)
     usuario = models.CharField('Importado por', max_length=150, blank=True)
@@ -1477,18 +1505,42 @@ class ExtratoConsorcio(models.Model):
     enviado_em = models.DateTimeField('Enviado em', null=True, blank=True, db_index=True)
 
     class Meta:
+        abstract = True
         ordering = ['id']
-        verbose_name = 'Extrato Consórcio'
-        verbose_name_plural = 'Extrato Consórcio'
 
     def __str__(self):
         return f'{self.valor1} / {self.valor2}'
 
 
-class ParametrizacaoExtratoConsorcio(models.Model):
-    """Escolhas da última importação do Extrato Consórcio (aba, linha, chaves e valor), usadas como padrão."""
+class ExtratoConsorcio(ExtratoBase):
+    class Meta(ExtratoBase.Meta):
+        abstract = False
+        verbose_name = 'Extrato Consórcio'
+        verbose_name_plural = 'Extrato Consórcio'
+
+
+class ExtratoBanescap(ExtratoBase):
+    class Meta(ExtratoBase.Meta):
+        abstract = False
+        verbose_name = 'Extrato Banescap'
+        verbose_name_plural = 'Extrato Banescap'
+
+
+class ParametrizacaoExtratoBase(models.Model):
+    """Escolhas da última importação do Extrato (aba, linha, chaves e valor), usadas como padrão."""
     campo = models.CharField(max_length=30, unique=True)
     valor = models.CharField(max_length=150, blank=True)
 
     def __str__(self):
         return f'{self.campo}: {self.valor}'
+
+    class Meta:
+        abstract = True
+
+
+class ParametrizacaoExtratoConsorcio(ParametrizacaoExtratoBase):
+    pass
+
+
+class ParametrizacaoExtratoBanescap(ParametrizacaoExtratoBase):
+    pass

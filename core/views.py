@@ -439,6 +439,8 @@ def _redirect_pos_fechamento(agrupamento):
         return redirect('producao_habitacional_import')
     if 'cons' in nome:
         return redirect('producao_consorcio_import')
+    if 'banescap' in nome:
+        return redirect('producao_banescap_import')
     return redirect('producao_processamentos')
 
 
@@ -1798,7 +1800,8 @@ def producao_lista_fase(request, agrupamento_id, fase):
     # alex campo obrigatorio odonto pendentes: so vale para Odonto e so na fase Pendentes.
     eh_odonto_pendentes = ('odonto' in agrupamento.agrupamento.lower()) and (fase_banco == 'PENDENTES')
     # Consórcio usa só o Bloco Apólice da ficha (sem o bloco de Vidas/Endosso)
-    eh_consorcio = _sufixo_perfil_agrupamento(agrupamento) == 'consorcio'
+    # (vale também para o Banescap, que segue o mesmo fluxo)
+    eh_consorcio = _sufixo_perfil_agrupamento(agrupamento) in ('consorcio', 'banescap')
 
     pode_editar = nivel >= 2
     # Regra de apagar por fase:

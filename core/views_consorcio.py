@@ -1,4 +1,4 @@
-"""Produção > Processamentos > Consórcio: importa a planilha do Consórcio para a aba IMPORTADOS.
+"""Produção > Processamentos > Consórcio e Banescap: importa a planilha do produto para a aba IMPORTADOS.
 
 Como no Odonto e no Habitacional, a pessoa escolhe qual coluna da planilha alimenta cada campo do
 Bloco Apólice (ou digita um valor fixo) e o padrão fica salvo. Os dados dos clientes vão para o card
@@ -19,8 +19,8 @@ from django.views.decorators.http import require_POST
 
 from .auditoria import registrar_auditoria_backend
 from .clientes_sync import buscar_cliente, dados_do_cliente, documento_canonico
-from .models import (Agrupamento, Cliente, CompatibilidadeSeguradoraConsorcio, ParametrizacaoConsorcio, Produto, Ramo,
-                     RegistroProducao, Seguradora, TipoDocumento)
+from .models import Cliente, Produto, Ramo, RegistroProducao, Seguradora, TipoDocumento
+from .produtos_espelho import PRODUTOS
 from .views import _nivel_formulario, _texto_comparavel, ler_excel_robusto
 
 CAMPOS_CONSORCIO = [
@@ -51,22 +51,18 @@ EXTENSOES = ('.xlsx', '.xls', '.csv')
 TAMANHO_MAX = 60 * 1024 * 1024
 
 
-def _nivel_proc(user):
+def _nivel_proc(user, cfg):
     if user.is_superuser:
         return 3
     perfil = getattr(user, 'perfil', None)
     try:
-        return int(getattr(perfil, 'prod_proc_consorcio', 0) or 0)
+        return int(getattr(perfil, f'prod_proc_{cfg.chave}', 0) or 0)
     except (TypeError, ValueError):
         return 0
 
 
-def _agrupamento():
-    return Agrupamento.objects.filter(agrupamento__icontains='cons').first()
-
-
-def _pasta_temp():
-    pasta = settings.BASE_DIR / 'anexos' / 'consorcio_tmp'
+def _pasta_temp(cfg):
+    pasta = settings.BASE_DIR / 'anexos' / f'{cfg.chave}_tmp'
     os.makedirs(pasta, exist_ok=True)
     return pasta
 
@@ -155,63 +151,69 @@ def _sugerir_linha_cabecalho(bruto):
     return 1
 
 
-def _parametros_salvos():
-    return {p.campo_sistema: {'col': p.coluna_excel or '', 'fixo': p.valor_fixo or ''} for p in ParametrizacaoConsorcio.objects.all()}
+def _parametros_salvos(cfg):
+    return {p.campo_sistema: {'col': p.coluna_excel or '', 'fixo': p.valor_fixo or ''} for p in cfg.Parametros.objects.all()}
 
 
 @login_required
-def producao_consorcio_import(request):
-    if _nivel_proc(request.user) == 0:
+def producao_consorcio_import(request, produto='consorcio'):
+    cfg = PRODUTOS[produto]
+    rota = f'producao_{cfg.chave}_import'
+    if _nivel_proc(request.user, cfg) == 0:
         messages.error(request, 'Acesso Negado.')
         return redirect('home')
     if request.method == 'POST' and request.POST.get('acao') == 'salvar_compatibilidade_seguradora':
-        if _nivel_proc(request.user) < 2:
+        if _nivel_proc(request.user, cfg) < 2:
             messages.error(request, 'Seu nível de acesso permite apenas consultar.')
-            return redirect('producao_consorcio_import')
+            return redirect(rota)
         textos = request.POST.getlist('seg_planilha[]')
         ids = request.POST.getlist('seg_base[]')
         with transaction.atomic():
-            CompatibilidadeSeguradoraConsorcio.objects.all().delete()
+            cfg.Depara.objects.all().delete()
             vistos = set()
             for texto, seg_id in zip(textos, ids):
                 chave = texto.strip().upper()
                 if chave and seg_id and chave not in vistos:
                     vistos.add(chave)
-                    CompatibilidadeSeguradoraConsorcio.objects.create(nome_planilha=chave[:150], seguradora_base_id=seg_id)
+                    cfg.Depara.objects.create(nome_planilha=chave[:150], seguradora_base_id=seg_id)
         messages.success(request, 'Relacionamentos de Seguradora salvos com sucesso!')
-        return redirect(reverse('producao_consorcio_import') + '?area=seguradoras')
+        return redirect(reverse(rota) + '?area=seguradoras')
 
-    ag = _agrupamento()
-    produto = Produto.objects.filter(agrupamento=ag).first() if ag else None
+    ag = cfg.agrupamento()
+    produto_base = Produto.objects.filter(agrupamento=ag).first() if ag else None
     importados = RegistroProducao.objects.filter(agrupamento=ag, fase='IMPORTADOS').count() if ag else 0
     return render(request, 'core/producao/processamentos/importacao_consorcio.html', {
         'agrupamento': ag,
+        'linha_produto': cfg,
+        'rota_colunas': f'{cfg.chave}_colunas',
+        'rota_importar': f'{cfg.chave}_importar',
         'campos': CAMPOS_CONSORCIO,
         'campos_endereco': CAMPOS_ENDERECO_CLIENTE,
-        'parametros': _parametros_salvos(),
-        'pode_importar': _nivel_proc(request.user) >= 2,
+        'parametros': _parametros_salvos(cfg),
+        'pode_importar': _nivel_proc(request.user, cfg) >= 2,
         'pode_fechar_mes': _nivel_formulario(request.user, ag) >= 3 if ag else False,
-        'mes_producao_atual': produto.mes_producao_em_aberto if produto else None,
+        'mes_producao_atual': produto_base.mes_producao_em_aberto if produto_base else None,
         'importados': importados,
         'seguradoras_base': Seguradora.objects.all().order_by('seguradora'),
         'ramos_base': Ramo.objects.all().order_by('grupo_e_ramo'),
         'tipos_doc': TipoDocumento.objects.all().order_by('tipo_documento'),
-        'regras_seg': CompatibilidadeSeguradoraConsorcio.objects.select_related('seguradora_base').order_by('id'),
+        'regras_seg': cfg.Depara.objects.select_related('seguradora_base').order_by('id'),
     })
 
 
-def _caminho_do_token(token):
+def _caminho_do_token(cfg, token):
     if not re.fullmatch(r'\d+-[0-9a-f]{32}', token or ''):
         return None
-    return next((str(_pasta_temp() / (token + e)) for e in EXTENSOES if os.path.exists(_pasta_temp() / (token + e))), None)
+    return next((str(_pasta_temp(cfg) / (token + e)) for e in EXTENSOES if os.path.exists(_pasta_temp(cfg) / (token + e))), None)
 
 
 @login_required
 @require_POST
-def consorcio_colunas(request):
+def consorcio_colunas(request, produto='consorcio'):
     """1ª chamada: recebe a planilha, guarda e devolve as abas. Também serve para trocar a aba ou a linha do
     cabeçalho (manda o token de volta): devolve a prévia das primeiras linhas e as colunas daquele cabeçalho."""
-    if _nivel_proc(request.user) < 2:
+    cfg = PRODUTOS[produto]
+    if _nivel_proc(request.user, cfg) < 2:
         return JsonResponse({'ok': False, 'erro': 'Acesso negado.'}, status=403)
     arq = request.FILES.get('arquivo')
     if arq:
@@ -221,19 +223,19 @@ def consorcio_colunas(request):
         if arq.size > TAMANHO_MAX:
             return JsonResponse({'ok': False, 'erro': 'A planilha passa de 60 MB. Divida em partes.'}, status=400)
         token = f'{request.user.id}-{uuid.uuid4().hex}'
-        caminho = str(_pasta_temp() / (token + ext))
+        caminho = str(_pasta_temp(cfg) / (token + ext))
         with open(caminho, 'wb') as f:
             for parte in arq.chunks():
                 f.write(parte)
         nome_arquivo = arq.name
     else:
         token = request.POST.get('token', '')
-        caminho = _caminho_do_token(token) if token.startswith(f'{request.user.id}-') else None
+        caminho = _caminho_do_token(cfg, token) if token.startswith(f'{request.user.id}-') else None
         nome_arquivo = request.POST.get('arquivo', '')
         if not caminho:
             return JsonResponse({'ok': False, 'erro': 'A planilha não foi encontrada. Escolha de novo.'}, status=400)
 
-    parametros = _parametros_salvos()
+    parametros = _parametros_salvos(cfg)
     abas = _abas(caminho)
     aba = request.POST.get('aba') or (parametros.get('__aba', {}).get('fixo') if parametros.get('__aba', {}).get('fixo') in abas else abas[0])
     if aba not in abas:
@@ -284,23 +286,24 @@ def _so_digitos(v):
 
 @login_required
 @require_POST
-def consorcio_importar(request):
+def consorcio_importar(request, produto='consorcio'):
     """Lê a planilha guardada com o mapeamento escolhido e cria os registros em IMPORTADOS."""
-    if _nivel_proc(request.user) < 2:
+    cfg = PRODUTOS[produto]
+    if _nivel_proc(request.user, cfg) < 2:
         return JsonResponse({'ok': False, 'erro': 'Acesso negado.'}, status=403)
     token = request.POST.get('token', '')
-    caminho = _caminho_do_token(token) if token.startswith(f'{request.user.id}-') else None
+    caminho = _caminho_do_token(cfg, token) if token.startswith(f'{request.user.id}-') else None
     if not caminho:
         return JsonResponse({'ok': False, 'erro': 'A planilha não foi encontrada. Escolha de novo.'}, status=400)
 
-    ag = _agrupamento()
+    ag = cfg.agrupamento()
     if not ag:
-        return JsonResponse({'ok': False, 'erro': 'Cadastre o Agrupamento "Consórcio" (Base > Formulários) antes de importar.'}, status=400)
+        return JsonResponse({'ok': False, 'erro': f'Cadastre o Agrupamento "{cfg.nome}" (Base > Formulários) antes de importar.'}, status=400)
     produto = Produto.objects.filter(agrupamento=ag).first()
     if not produto or not produto.mes_producao_em_aberto:
-        return JsonResponse({'ok': False, 'erro': 'Defina o "Mês Prod." do Produto Consórcio (Base > Formulários > Produtos) antes de importar.'}, status=400)
+        return JsonResponse({'ok': False, 'erro': f'Defina o "Mês Prod." do Produto {cfg.nome} (Base > Formulários > Produtos) antes de importar.'}, status=400)
     if RegistroProducao.objects.filter(agrupamento=ag, fase='IMPORTADOS').exists():
-        return JsonResponse({'ok': False, 'erro': 'A aba "IMPORTADOS" já possui registros do Consórcio. Valide ou apague-os antes de importar outra planilha.'}, status=400)
+        return JsonResponse({'ok': False, 'erro': f'A aba "IMPORTADOS" já possui registros do {cfg.nome}. Valide ou apague-os antes de importar outra planilha.'}, status=400)
     mes_producao = produto.mes_producao_em_aberto.strftime('%m/%Y')
 
     aba, linha = request.POST.get('aba', ''), request.POST.get('linha', '').strip()
@@ -318,12 +321,12 @@ def consorcio_importar(request):
         return JsonResponse({'ok': False, 'erro': 'Escolha a coluna do Documento (é obrigatório).'}, status=400)
 
     if request.POST.get('salvar') == '1':
-        ParametrizacaoConsorcio.objects.update_or_create(campo_sistema='__aba', defaults={'coluna_excel': '', 'valor_fixo': aba[:150]})
-        ParametrizacaoConsorcio.objects.update_or_create(campo_sistema='__linha', defaults={'coluna_excel': '', 'valor_fixo': linha[:10]})
+        cfg.Parametros.objects.update_or_create(campo_sistema='__aba', defaults={'coluna_excel': '', 'valor_fixo': aba[:150]})
+        cfg.Parametros.objects.update_or_create(campo_sistema='__linha', defaults={'coluna_excel': '', 'valor_fixo': linha[:10]})
         for n, m in mapa.items():
-            ParametrizacaoConsorcio.objects.update_or_create(campo_sistema=n, defaults={'coluna_excel': m['col'], 'valor_fixo': m['fixo']})
+            cfg.Parametros.objects.update_or_create(campo_sistema=n, defaults={'coluna_excel': m['col'], 'valor_fixo': m['fixo']})
 
-    depara_seg = {_texto_comparavel(r.nome_planilha): r.seguradora_base for r in CompatibilidadeSeguradoraConsorcio.objects.select_related('seguradora_base')}
+    depara_seg = {_texto_comparavel(r.nome_planilha): r.seguradora_base for r in cfg.Depara.objects.select_related('seguradora_base')}
     limites = {f.name: f.max_length for f in RegistroProducao._meta.get_fields() if getattr(f, 'max_length', None)}
 
     def valor(row, campo):
@@ -394,6 +397,6 @@ def consorcio_importar(request):
         os.remove(caminho)
     except OSError:
         pass
-    registrar_auditoria_backend(usuario=request.user, acao="Importou", detalhe=f"Consórcio ({total['importados']} registos)")
+    registrar_auditoria_backend(usuario=request.user, acao="Importou", detalhe=f"{cfg.nome} ({total['importados']} registos)")
     return JsonResponse({'ok': True, **total, 'ja_clientes': len(ja_clientes),
                          'nao_achou': {k: sorted(v)[:15] for k, v in nao_achou.items() if v}})

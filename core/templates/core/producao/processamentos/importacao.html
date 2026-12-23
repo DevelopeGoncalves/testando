@@ -41,7 +41,7 @@
             {% if request.user.is_superuser or 'vida' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_vida > 0 or 'bap' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_bap > 0 or 'prestamista' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_prestamista > 0 or 'patrimonial' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_patrimonialedemais > 0 or 'cons' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_consorcio > 0 or 'odonto' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_odonto > 0 or 'previd' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_previdencia > 0 or 'banescap' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_banescap > 0 or 'saúd' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_saude > 0 or 'saud' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_saude > 0 or 'habitacional' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_habitacional > 0 or 'base' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_basenovo > 0 %}
 
             <div class="col-lg-3 col-6 fav-cell">
-    {% if 'habitacional' in agrupamento.agrupamento|lower %}{% estrela_favorito 'prodproc_habitacional' %}{% elif 'odonto' in agrupamento.agrupamento|lower %}{% estrela_favorito 'prodproc_odonto' %}{% elif 'cons' in agrupamento.agrupamento|lower %}{% estrela_favorito 'prodproc_consorcio' %}{% endif %}
+    {% if 'habitacional' in agrupamento.agrupamento|lower %}{% estrela_favorito 'prodproc_habitacional' %}{% elif 'odonto' in agrupamento.agrupamento|lower %}{% estrela_favorito 'prodproc_odonto' %}{% elif 'cons' in agrupamento.agrupamento|lower %}{% estrela_favorito 'prodproc_consorcio' %}{% elif 'banescap' in agrupamento.agrupamento|lower %}{% estrela_favorito 'prodproc_banescap' %}{% endif %}
 
                 {% if 'habitacional' in agrupamento.agrupamento|lower %}
 
@@ -70,6 +70,18 @@
                 {% elif 'cons' in agrupamento.agrupamento|lower %}
 
                     <a href="{% url 'producao_consorcio_import' %}" class="link-card">
+                        <div class="card card-menu mb-4">
+                            <div class="card-body text-center p-4">
+                                <i class="fas fa-cog fa-3x mb-3"></i>
+                                <h5 class="card-title text-dark fw-bold">{{ agrupamento.agrupamento }}</h5>
+                                <p class="card-text text-muted small">Enviar planilha de dados</p>
+                            </div>
+                        </div>
+                    </a>
+
+{% elif 'banescap' in agrupamento.agrupamento|lower %}
+
+                    <a href="{% url 'producao_banescap_import' %}" class="link-card">
                         <div class="card card-menu mb-4">
                             <div class="card-body text-center p-4">
                                 <i class="fas fa-cog fa-3x mb-3"></i>
@@ -211,7 +223,7 @@
 
     {% for agrupamento in agrupamentos %}
         {% if request.user.is_superuser or 'vida' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_vida > 0 or 'bap' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_bap > 0 or 'prestamista' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_prestamista > 0 or 'patrimonial' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_patrimonialedemais > 0 or 'cons' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_consorcio > 0 or 'previd' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_previdencia > 0 or 'banescap' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_banescap > 0 or 'saúd' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_saude > 0 or 'saud' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_saude > 0 or 'base' in agrupamento.agrupamento|lower and request.user.perfil.prod_proc_basenovo > 0 %}
-        {% if 'habitacional' not in agrupamento.agrupamento|lower and 'odonto' not in agrupamento.agrupamento|lower and 'cons' not in agrupamento.agrupamento|lower %}
+        {% if 'habitacional' not in agrupamento.agrupamento|lower and 'odonto' not in agrupamento.agrupamento|lower and 'cons' not in agrupamento.agrupamento|lower and 'banescap' not in agrupamento.agrupamento|lower %}
 
             <div class="row acoes-processamento" id="acoes-produto-{{ agrupamento.id }}" style="display: none;">
                 <div class="col-12 mb-2">

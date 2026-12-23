@@ -188,4 +188,15 @@ urlpatterns = [
     path('links/<str:grupo>/salvar/', views_links.links_salvar, name='links_salvar'),
     path('links/<str:grupo>/<int:id>/excluir/', views_links.links_excluir, name='links_excluir'),
     path('usuario/resetar-senha/', views_usuarios.resetar_senha_usuario, name='resetar_senha_usuario'),
+
+    # Banescap: mesmas telas do Consórcio (ver core/produtos_espelho.py)
+    path('producao/processamentos/banescap/', views_consorcio.producao_consorcio_import, {'produto': 'banescap'}, name='producao_banescap_import'),
+    path('producao/processamentos/banescap/colunas/', views_consorcio.consorcio_colunas, {'produto': 'banescap'}, name='banescap_colunas'),
+    path('producao/processamentos/banescap/importar/', views_consorcio.consorcio_importar, {'produto': 'banescap'}, name='banescap_importar'),
+    path('financeiro/processamentos/extrato-banescap/', views_extrato_consorcio.importacao, {'produto': 'banescap'}, name='extrato_banescap_importacao'),
+    path('financeiro/processamentos/extrato-banescap/colunas/', views_extrato_consorcio.colunas, {'produto': 'banescap'}, name='extrato_banescap_colunas'),
+    path('financeiro/processamentos/extrato-banescap/importar/', views_extrato_consorcio.importar, {'produto': 'banescap'}, name='extrato_banescap_importar'),
+    path('financeiro/formularios/extrato-banescap/', views_extrato_consorcio.painel, {'produto': 'banescap'}, name='extrato_banescap_painel'),
+    path('financeiro/formularios/extrato-banescap/<slug:slug>/', views_extrato_consorcio.lista, {'produto': 'banescap'}, name='extrato_banescap_lista'),
+    path('financeiro/formularios/extrato-banescap/<slug:slug>/exportar/', views_extrato_consorcio.exportar, {'produto': 'banescap'}, name='extrato_banescap_exportar'),
 ]

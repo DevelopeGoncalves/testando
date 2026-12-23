@@ -20,7 +20,9 @@
 from django.db import IntegrityError, transaction
 from validate_docbr import CNPJ, CPF
 
-from .models import Cliente, RegistroProducao, TipoPessoa, Indicacao, IndicacaoRenovacao, IndicacaoEndosso
+from django.db.models import Q
+
+from .models import Cliente, RegistroProducao, TipoPessoa, Indicacao, IndicacaoRenovacao, IndicacaoEndosso, TRECHOS_SO_APOLICE
 from .odonto import _sem_acento
 
 
@@ -275,18 +277,21 @@ def dados_do_cliente(cliente):
 
 
 # Produtos em que o card Clientes só recebe o registro quando ele é enviado para Emitidos: em Importados
-# e Pendentes os dados ainda estão sendo tratados. (Trecho do nome do agrupamento.)
-TRECHO_SO_AO_EMITIR = 'cons'   # Consórcio
+# e Pendentes os dados ainda estão sendo tratados. (Consórcio e Banescap: TRECHOS_SO_APOLICE.)
 FASES_EM_TRATAMENTO = ['IMPORTADOS', 'PENDENTES']
 
 
 def so_vai_para_clientes_ao_emitir(agrupamento):
-    return TRECHO_SO_AO_EMITIR in _sem_acento(getattr(agrupamento, 'agrupamento', '')).lower()
+    nome = _sem_acento(getattr(agrupamento, 'agrupamento', '')).lower()
+    return any(trecho in nome for trecho in TRECHOS_SO_APOLICE)
 
 
 def sem_os_em_tratamento(registros):
     """Tira da consulta os registros que ainda não podem tocar no card Clientes (nem ser tocados por ele)."""
-    return registros.exclude(agrupamento__agrupamento__icontains=TRECHO_SO_AO_EMITIR, fase__in=FASES_EM_TRATAMENTO)
+    do_fluxo = Q()
+    for trecho in TRECHOS_SO_APOLICE:
+        do_fluxo |= Q(agrupamento__agrupamento__icontains=trecho)
+    return registros.exclude(do_fluxo & Q(fase__in=FASES_EM_TRATAMENTO))
 
 
 def levar_registro_para_clientes(registro):

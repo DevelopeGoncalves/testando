@@ -525,7 +525,7 @@
             {% endif %}
 
             <!-- Financeiro -->
-            {% if request.user.is_superuser or request.user.perfil.fin_form > 0 or request.user.perfil.fin_proc_habitacional > 0 or request.user.perfil.fin_proc_extrato_consorcio > 0 or request.user.perfil.fin_rel > 0 %}
+            {% if request.user.is_superuser or request.user.perfil.fin_form > 0 or request.user.perfil.fin_proc_habitacional > 0 or request.user.perfil.fin_proc_extrato_consorcio > 0 or request.user.perfil.fin_proc_extrato_banescap > 0 or request.user.perfil.fin_rel > 0 %}
             <li class="nav-item" id="nav-financeiro">
                 <a class="nav-link-custom" onclick="toggleSubmenu('submenuFin', this)">
                     <i class="fas fa-file-invoice-dollar icon-main" style="color: var(--brand-green) !important;"></i><span>Financeiro</span>
@@ -538,7 +538,7 @@
                     <li><a href="{% url 'financeiro_formularios' %}"><i class="far fa-circle" style="color: var(--brand-green) !important;"></i>Formulários</a></li>
                     {% endif %}
 
-                    {% if request.user.is_superuser or request.user.perfil.fin_proc_habitacional > 0 or request.user.perfil.fin_proc_extrato_consorcio > 0 %}
+                    {% if request.user.is_superuser or request.user.perfil.fin_proc_habitacional > 0 or request.user.perfil.fin_proc_extrato_consorcio > 0 or request.user.perfil.fin_proc_extrato_banescap > 0 %}
                     <li><a href="{% url 'financeiro_processamentos' %}"><i class="far fa-circle" style="color: var(--brand-green) !important;"></i>Processamentos</a></li>
                     {% endif %}
 

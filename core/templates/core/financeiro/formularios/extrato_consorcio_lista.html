@@ -1,20 +1,20 @@
 {% extends 'core/layout.html' %}
 {% load formatos %}
-{% block title %}Extrato Consórcio - {{ titulo }}{% endblock %}
+{% block title %}Extrato {{ linha_produto.nome }} - {{ titulo }}{% endblock %}
 {% block breadcrumb %}
     <span style="font-size: 1rem; font-weight: normal;">
         <a href="{% url 'home' %}" class="text-primary text-decoration-none">Financeiro</a>
         <span class="text-primary">/</span>
         <a href="{% url 'financeiro_formularios' %}" class="text-primary text-decoration-none">Formulários</a>
         <span class="text-primary">/</span>
-        <span class="text-primary">Extrato Consórcio - {{ titulo }}</span>
+        <span class="text-primary">Extrato {{ linha_produto.nome }} - {{ titulo }}</span>
     </span>
 {% endblock %}
 
 {% block content %}
 <div style="min-width: 0; width: 100%; overflow: hidden;">
     <div class="d-flex justify-content-between align-items-center flex-wrap mb-3 mt-2 gap-2">
-        <h4 class="m-0 text-truncate"><i class="fas fa-list text-primary"></i> {{ titulo }} - Extrato Consórcio</h4>
+        <h4 class="m-0 text-truncate"><i class="fas fa-list text-primary"></i> {{ titulo }} - Extrato {{ linha_produto.nome }}</h4>
         <div class="text-end text-nowrap">
             {% if pode_editar %}
             {% if slug == 'importados' or slug == 'pendentes' %}
@@ -25,16 +25,16 @@
             {% if slug == 'importados' %}
             <button class="btn btn-warning me-1 fw text-dark" onclick="executar('validar', 'Enviar todos os registos para Pendentes?')"><i class="fas fa-check-double"></i> Enviar para Pendentes</button>
             {% elif slug == 'pendentes' %}
-            <button class="btn btn-warning me-1 fw text-dark" onclick="executar('separar', 'Comparar as chaves com os Emitidos do Consórcio? Os encontrados vão para Pagos, os outros para Não Pagos, e os duplicados ficam em Pendentes.')"><i class="fas fa-paper-plane"></i> Enviar (Pagos / Não Pagos)</button>
+            <button class="btn btn-warning me-1 fw text-dark" onclick="executar('separar', 'Comparar as chaves com os Emitidos do {{ linha_produto.nome }}? Os encontrados vão para Pagos, os outros para Não Pagos, e os duplicados ficam em Pendentes.')"><i class="fas fa-paper-plane"></i> Enviar (Pagos / Não Pagos)</button>
             {% elif slug == 'nao-pagos' %}
-            <button class="btn btn-warning me-1 fw text-dark" onclick="executar('separar', 'Comparar de novo com os Emitidos do Consórcio? Os que já estiverem lá passam para Pagos.')"><i class="fas fa-sync-alt"></i> Conferir de novo</button>
+            <button class="btn btn-warning me-1 fw text-dark" onclick="executar('separar', 'Comparar de novo com os Emitidos do {{ linha_produto.nome }}? Os que já estiverem lá passam para Pagos.')"><i class="fas fa-sync-alt"></i> Conferir de novo</button>
             {% endif %}
-            <a class="btn btn-success me-1" href="{% url 'extrato_consorcio_exportar' slug %}{% if enviado %}?enviado={{ enviado }}{% endif %}"><i class="fas fa-file-excel"></i> Exportar</a>
+            <a class="btn btn-success me-1" href="{% url rota_exportar slug %}{% if enviado %}?enviado={{ enviado }}{% endif %}"><i class="fas fa-file-excel"></i> Exportar</a>
             {% endif %}
             {% if pode_excluir %}
             <button class="btn btn-danger me-1" onclick="confirmarExclusao('form-extrato-lista')"><i class="fas fa-trash-alt"></i></button>
             {% endif %}
-            <a href="{% url 'extrato_consorcio_painel' %}" class="btn btn-outline-secondary"><i class="fas fa-arrow-left"></i> Voltar</a>
+            <a href="{% url rota_painel %}" class="btn btn-outline-secondary"><i class="fas fa-arrow-left"></i> Voltar</a>
         </div>
     </div>
 
@@ -48,7 +48,7 @@
             {% endfor %}
             <option value="sem-data"{% if enviado == 'sem-data' %} selected{% endif %}>Sem data (enviados antes desta coluna existir)</option>
         </select>
-        {% if enviado %}<a href="{% url 'extrato_consorcio_lista' slug %}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-times"></i> Limpar</a>{% endif %}
+        {% if enviado %}<a href="{% url rota_lista slug %}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-times"></i> Limpar</a>{% endif %}
         <span class="ms-2 text-muted">{{ linhas|length }} registo(s) &middot; Total: <strong>{{ total_filtrado|moeda_br }}</strong></span>
     </form>
     {% endif %}

@@ -627,6 +627,7 @@ class NovoUsuarioForm(BootstrapMixin, forms.Form):
     fin_form = criar_campo_permissao("↳ Form - Financeiro")
     fin_proc_habitacional = criar_campo_permissao("↳ Proc - Habitacional")
     fin_proc_extrato_consorcio = criar_campo_permissao("↳ Proc - Extrato Consórcio")
+    fin_proc_extrato_banescap = criar_campo_permissao("↳ Proc - Extrato Banescap")
     fin_rel = criar_campo_permissao("↳ Relatórios Fin")
 
     # --- ADMINISTRAÇÃO ---

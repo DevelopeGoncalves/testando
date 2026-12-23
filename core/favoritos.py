@@ -50,14 +50,17 @@ CATALOGO_FAVORITOS = [
     {'chave': 'prodproc_anbima_antigo', 'aba': 'Produção > Processamentos > ANBIMA', 'titulo': 'ANBIMA (até nov/2026)', 'subtitulo': 'Processar planilha de previdência (ANBIMA)', 'icone': 'fas fa-cog', 'rota': 'producao_anbima_antigo', 'permissao': 'prod_proc_anbima'},
     {'chave': 'prodproc_anbima_importacao', 'aba': 'Produção > Processamentos > ANBIMA', 'titulo': 'ANBIMA', 'subtitulo': 'Novo processamento (3 arquivos)', 'icone': 'fas fa-cog', 'rota': 'producao_anbima_importacao', 'permissao': 'prod_proc_anbima'},
     {'chave': 'prodproc_consorcio', 'aba': 'Produção > Processamentos', 'titulo': 'Consórcio', 'subtitulo': 'Enviar planilha de dados', 'icone': 'fas fa-cog', 'rota': 'producao_consorcio_import', 'permissao': 'prod_proc_consorcio'},
+    {'chave': 'prodproc_banescap', 'aba': 'Produção > Processamentos', 'titulo': 'Banescap', 'subtitulo': 'Enviar planilha de dados', 'icone': 'fas fa-cog', 'rota': 'producao_banescap_import', 'permissao': 'prod_proc_banescap'},
     {'chave': 'prodproc_habitacional', 'aba': 'Produção > Processamentos', 'titulo': 'Habitacional', 'subtitulo': 'Enviar planilha de dados', 'icone': 'fas fa-cog', 'rota': 'producao_habitacional_import', 'permissao': 'prod_proc_habitacional'},
     {'chave': 'prodproc_odonto', 'aba': 'Produção > Processamentos', 'titulo': 'Odonto', 'subtitulo': 'Enviar planilha de dados', 'icone': 'fas fa-cog', 'rota': 'producao_odonto_import', 'permissao': 'prod_proc_odonto'},
 
     # ---- Financeiro > Formulários ----
     {'chave': 'finform_extrato_consorcio', 'aba': 'Financeiro > Formulários', 'titulo': 'Extrato Consórcio Base', 'subtitulo': 'Importados, pendentes, não pagos e pagos', 'icone': 'fas fa-file-invoice-dollar', 'rota': 'extrato_consorcio_painel', 'permissao': 'fin_form'},
+    {'chave': 'finform_extrato_banescap', 'aba': 'Financeiro > Formulários', 'titulo': 'Extrato Banescap Base', 'subtitulo': 'Importados, pendentes, não pagos e pagos', 'icone': 'fas fa-file-invoice-dollar', 'rota': 'extrato_banescap_painel', 'permissao': 'fin_form'},
 
     # ---- Financeiro > Processamentos ----
     {'chave': 'finproc_extrato_consorcio', 'aba': 'Financeiro > Processamentos', 'titulo': 'Extrato Consórcio', 'subtitulo': 'Importar a planilha do extrato', 'icone': 'fas fa-file-invoice-dollar', 'rota': 'extrato_consorcio_importacao', 'permissao': 'fin_proc_extrato_consorcio'},
+    {'chave': 'finproc_extrato_banescap', 'aba': 'Financeiro > Processamentos', 'titulo': 'Extrato Banescap', 'subtitulo': 'Importar a planilha do extrato', 'icone': 'fas fa-file-invoice-dollar', 'rota': 'extrato_banescap_importacao', 'permissao': 'fin_proc_extrato_banescap'},
     {'chave': 'finproc_habitacional', 'aba': 'Financeiro > Processamentos', 'titulo': 'Habitacional', 'subtitulo': 'Processar dados do Habitacional', 'icone': 'fas fa-wallet', 'rota': 'financeiro_habitacional', 'permissao': 'fin_proc_habitacional'},
 
     # ---- Administração > Estagiários ----
@@ -67,7 +70,7 @@ CATALOGO_FAVORITOS = [
 POR_CHAVE = {c['chave']: c for c in CATALOGO_FAVORITOS}
 
 # Painéis de Produção > Formulários (um por agrupamento): Odonto, Habitacional e Consórcio têm painel pronto.
-PAINEIS_PRODUCAO = [('habitacional', 'prod_form_habitacional'), ('odonto', 'prod_form_odonto'), ('cons', 'prod_form_consorcio')]
+PAINEIS_PRODUCAO = [('habitacional', 'prod_form_habitacional'), ('odonto', 'prod_form_odonto'), ('cons', 'prod_form_consorcio'), ('banescap', 'prod_form_banescap')]
 
 
 def _nivel(user, campo):

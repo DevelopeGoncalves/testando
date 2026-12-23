@@ -1,4 +1,4 @@
-"""Financeiro > Extrato Consórcio.
+"""Financeiro > Extrato Consórcio e Extrato Banescap (mesmas regras; cada um com a sua tabela).
 
 Processamentos > "Extrato Consórcio": importa a planilha (só com Importados vazio). A pessoa escolhe as DUAS
 colunas da chave, o campo da Produção que cada uma representa, e a coluna de valores, cuja soma é conferida com
@@ -28,12 +28,13 @@ from openpyxl.styles import Font
 
 from .auditoria import registrar_auditoria_backend
 from .clientes_sync import buscar_cliente, documento_canonico
-from .models import ExtratoConsorcio, ParametrizacaoExtratoConsorcio, RegistroProducao
+from .models import ExtratoConsorcio, RegistroProducao
+from .produtos_espelho import PRODUTOS
 from .views import _texto_comparavel
-from .views_consorcio import (EXTENSOES, TAMANHO_MAX, _abas, _agrupamento, _ler, _ler_bruto, _letra,
+from .views_consorcio import (EXTENSOES, TAMANHO_MAX, _abas, _ler, _ler_bruto, _letra,
                               _sugerir_linha_cabecalho)
 
-SITUACOES = dict(ExtratoConsorcio.SITUACOES)
+SITUACOES = dict(ExtratoConsorcio.SITUACOES)     # iguais nos dois produtos
 SLUGS = {'importados': 'IMPORTADOS', 'pendentes': 'PENDENTES', 'nao-pagos': 'NAO_PAGOS', 'pagos': 'PAGOS'}
 COM_ENVIO = ('NAO_PAGOS', 'PAGOS')     # cards que mostram (e filtram) a data em que saíram de Pendentes
 
@@ -61,17 +62,23 @@ def _negado(request):
     return redirect('home')
 
 
-def _pasta_temp():
-    pasta = settings.BASE_DIR / 'anexos' / 'extrato_consorcio_tmp'
+def _pasta_temp(cfg):
+    pasta = settings.BASE_DIR / 'anexos' / f'extrato_{cfg.chave}_tmp'
     os.makedirs(pasta, exist_ok=True)
     return pasta
 
 
-def _caminho(user, token):
+def _caminho(cfg, user, token):
     """Planilha guardada entre a escolha das colunas e a importação (só a do próprio usuário)."""
     if not token.startswith(f'{user.id}-') or not token.replace('-', '').isalnum():
         return None
-    return next((str(_pasta_temp() / (token + e)) for e in EXTENSOES if (_pasta_temp() / (token + e)).exists()), None)
+    return next((str(_pasta_temp(cfg) / (token + e)) for e in EXTENSOES if (_pasta_temp(cfg) / (token + e)).exists()), None)
+
+
+def _contexto(cfg):
+    """Nome do produto e endereços usados pelas três telas."""
+    return {'linha_produto': cfg, **{f'rota_{n}': f'extrato_{cfg.chave}_{n}'
+                                     for n in ('importacao', 'colunas', 'importar', 'painel', 'lista', 'exportar')}}
 
 
 def montar_chave(valor1, valor2):
@@ -155,14 +162,14 @@ def _dados_do_sistema(emitido, cliente):
     return {titulo: str(v or '') for titulo, v in zip(COLUNAS_CRUZAMENTO, valores)}
 
 
-def cruzar(registros):
+def cruzar(cfg, registros):
     """Procura o Documento de cada registro nos Emitidos do Consórcio e grava os dados do cliente nele.
     Devolve quantos foram encontrados."""
     registros = list(registros)
     documentos = {_documento_de(r) for r in registros} - {''}
     emitidos = {}
     consulta = (RegistroProducao.objects
-                .filter(agrupamento=_agrupamento(), agrupamento__isnull=False, fase__iexact='EMITIDOS')
+                .filter(agrupamento=cfg.agrupamento(), agrupamento__isnull=False, fase__iexact='EMITIDOS')
                 .select_related('cliente_cadastro__tipo_pessoa').order_by('id'))
     for e in consulta.iterator():
         chave = comparavel('documento', e.documento)
@@ -182,7 +189,7 @@ def cruzar(registros):
             dados[chave] = _dados_do_sistema(emitido, cliente)
         r.cruzamento = dados[chave]
         achados += 1
-    ExtratoConsorcio.objects.bulk_update(registros, ['cruzamento'], batch_size=200)
+    cfg.Extrato.objects.bulk_update(registros, ['cruzamento'], batch_size=200)
     return achados
 
 
@@ -208,10 +215,10 @@ def _tabela(registros, com_envio=False):
     return titulos, linhas
 
 
-def _registros_do_card(request, situacao):
+def _registros_do_card(cfg, request, situacao):
     """Registros do card, já com o filtro "Enviado em" (?enviado=AAAA-MM-DD) nos cards Pagos / Não Pagos.
     Devolve (registros, data escolhida, datas disponíveis)."""
-    registros = ExtratoConsorcio.objects.filter(situacao=situacao)
+    registros = cfg.Extrato.objects.filter(situacao=situacao)
     if situacao not in COM_ENVIO:
         return registros, '', []
     datas = sorted({timezone.localtime(d).date() for d in registros.exclude(enviado_em__isnull=True)
@@ -230,16 +237,17 @@ def _registros_do_card(request, situacao):
 
 
 @login_required
-def exportar(request, slug):
+def exportar(request, slug, produto='consorcio'):
     """A mesma planilha que foi importada (as linhas deste card), com as colunas do cruzamento a mais."""
+    cfg = PRODUTOS[produto]
     situacao = SLUGS.get(slug)
     if _nivel(request.user, 'fin_form') < 2 or not situacao:
         return _negado(request)
-    consulta, escolhida, _ = _registros_do_card(request, situacao)
+    consulta, escolhida, _ = _registros_do_card(cfg, request, situacao)
     registros = list(consulta)
     if not registros:
         messages.warning(request, 'Não há registos neste card para exportar.')
-        return redirect('extrato_consorcio_lista', slug)
+        return redirect(f'extrato_{cfg.chave}_lista', slug)
 
     titulos, linhas = _tabela(registros, com_envio=situacao in COM_ENVIO)
     livro = openpyxl.Workbook()
@@ -275,25 +283,27 @@ def exportar(request, slug):
 
     resposta = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     sufixo = f'_{escolhida}' if escolhida else ''
-    resposta['Content-Disposition'] = f'attachment; filename="extrato_consorcio_{slug}{sufixo}.xlsx"'
+    resposta['Content-Disposition'] = f'attachment; filename="extrato_{cfg.chave}_{slug}{sufixo}.xlsx"'
     livro.save(resposta)
     registrar_auditoria_backend(usuario=request.user, acao="Exportou",
-                                detalhe=f'Extrato Consórcio: {len(linhas)} registos de {SITUACOES[situacao]}')
+                                detalhe=f'Extrato {cfg.nome}: {len(linhas)} registos de {SITUACOES[situacao]}')
     return resposta
 
 
-def _parametros():
-    return dict(ParametrizacaoExtratoConsorcio.objects.values_list('campo', 'valor'))
+def _parametros(cfg):
+    return dict(cfg.ParametrosExtrato.objects.values_list('campo', 'valor'))
 
 
 @login_required
-def importacao(request):
-    nivel = _nivel(request.user, 'fin_proc_extrato_consorcio')
+def importacao(request, produto='consorcio'):
+    cfg = PRODUTOS[produto]
+    nivel = _nivel(request.user, f'fin_proc_extrato_{cfg.chave}')
     if nivel == 0:
         return _negado(request)
     return render(request, 'core/financeiro/processamentos/extrato_consorcio.html', {
         'pode_importar': nivel >= 2,
-        'importados': ExtratoConsorcio.objects.filter(situacao='IMPORTADOS').count(),
+        **_contexto(cfg),
+        'importados': cfg.Extrato.objects.filter(situacao='IMPORTADOS').count(),
         'campos_producao': [(nome, rotulo) for nome, (rotulo, _) in CAMPOS_PRODUCAO.items()],
         'so_duplicado': SO_DUPLICADO,
     })
@@ -301,9 +311,10 @@ def importacao(request):
 
 @login_required
 @require_POST
-def colunas(request):
+def colunas(request, produto='consorcio'):
     """Recebe a planilha (ou o token, ao trocar aba/linha do cabeçalho) e devolve a prévia e as colunas."""
-    if _nivel(request.user, 'fin_proc_extrato_consorcio') < 2:
+    cfg = PRODUTOS[produto]
+    if _nivel(request.user, f'fin_proc_extrato_{cfg.chave}') < 2:
         return JsonResponse({'ok': False, 'erro': 'Acesso negado.'}, status=403)
     arq = request.FILES.get('arquivo')
     if arq:
@@ -313,17 +324,17 @@ def colunas(request):
         if arq.size > TAMANHO_MAX:
             return JsonResponse({'ok': False, 'erro': 'A planilha passa de 60 MB. Divida em partes.'}, status=400)
         token = f'{request.user.id}-{uuid.uuid4().hex}'
-        caminho = str(_pasta_temp() / (token + ext))
+        caminho = str(_pasta_temp(cfg) / (token + ext))
         with open(caminho, 'wb') as f:
             for parte in arq.chunks():
                 f.write(parte)
     else:
         token = request.POST.get('token', '')
-        caminho = _caminho(request.user, token)
+        caminho = _caminho(cfg, request.user, token)
         if not caminho:
             return JsonResponse({'ok': False, 'erro': 'A planilha não foi encontrada. Escolha de novo.'}, status=400)
 
-    padrao = _parametros()
+    padrao = _parametros(cfg)
     abas = _abas(caminho)
     aba = next((a for a in (request.POST.get('aba'), padrao.get('aba')) if a in abas), abas[0])
     try:
@@ -352,15 +363,16 @@ def colunas(request):
 
 @login_required
 @require_POST
-def importar(request):
+def importar(request, produto='consorcio'):
     def erro(texto):
         return JsonResponse({'ok': False, 'erro': texto}, status=400)
 
-    if _nivel(request.user, 'fin_proc_extrato_consorcio') < 2:
+    cfg = PRODUTOS[produto]
+    if _nivel(request.user, f'fin_proc_extrato_{cfg.chave}') < 2:
         return JsonResponse({'ok': False, 'erro': 'Acesso negado.'}, status=403)
-    if ExtratoConsorcio.objects.filter(situacao='IMPORTADOS').exists():
+    if cfg.Extrato.objects.filter(situacao='IMPORTADOS').exists():
         return erro('O card "Importados" já possui registros. Envie-os para Pendentes ou apague-os antes de importar outra planilha.')
-    caminho = _caminho(request.user, request.POST.get('token', ''))
+    caminho = _caminho(cfg, request.user, request.POST.get('token', ''))
     if not caminho:
         return erro('A planilha não foi encontrada. Escolha de novo.')
     escolhas = {p: request.POST.get(p, '').strip() for p in PARAMETROS}
@@ -393,7 +405,7 @@ def importar(request):
             continue
         valor = ler_valor(dados[col_valor])
         sem_valor += valor is None
-        novos.append(ExtratoConsorcio(
+        novos.append(cfg.Extrato(
             chave=chave_comparavel(campos[0], dados[col1], campos[1], dados[col2]), coluna1=col1[:150], coluna2=col2[:150],
             valor1=dados[col1][:200], valor2=dados[col2][:200], campo1=campos[0], campo2=campos[1],
             coluna_valor=col_valor[:150], valor=valor, dados=dados,
@@ -402,49 +414,49 @@ def importar(request):
         return erro('Nenhuma linha com as duas chaves preenchidas. Confira a aba, a linha do cabeçalho e as colunas.')
     soma = sum((r.valor for r in novos if r.valor is not None), Decimal(0))
     with transaction.atomic():
-        ExtratoConsorcio.objects.bulk_create(novos, batch_size=500)
+        cfg.Extrato.objects.bulk_create(novos, batch_size=500)
         if request.POST.get('salvar') == '1':
             for campo, valor in escolhas.items():
-                ParametrizacaoExtratoConsorcio.objects.update_or_create(campo=campo, defaults={'valor': valor[:150]})
+                cfg.ParametrosExtrato.objects.update_or_create(campo=campo, defaults={'valor': valor[:150]})
 
     try:
         os.remove(caminho)
     except OSError:
         pass
-    registrar_auditoria_backend(usuario=request.user, acao="Importou", detalhe=f"Extrato Consórcio ({len(novos)} registos)")
+    registrar_auditoria_backend(usuario=request.user, acao="Importou", detalhe=f"Extrato {cfg.nome} ({len(novos)} registos)")
     diferenca = (soma - total_planilha).quantize(Decimal('0.01')) if total_planilha is not None else None
     return JsonResponse({
         'ok': True, 'importados': len(novos), 'sem_chave': sem_chave, 'sem_valor': sem_valor,
-        'duplicados': len(_ids_duplicados('IMPORTADOS')), 'soma': float(soma),
+        'duplicados': len(_ids_duplicados(cfg, 'IMPORTADOS')), 'soma': float(soma),
         'total_planilha': None if total_planilha is None else float(total_planilha),
         'diferenca': None if diferenca is None else float(diferenca),
         'bateu': None if diferenca is None else diferenca == 0,
     })
 
 
-def _ids_duplicados(situacao):
+def _ids_duplicados(cfg, situacao):
     """Chave repetida dentro do próprio card, ou que já está nos cards da frente."""
     frente = {'IMPORTADOS': ['PENDENTES', 'NAO_PAGOS', 'PAGOS'], 'PENDENTES': ['NAO_PAGOS', 'PAGOS']}.get(situacao)
     if not frente:
         return set()
     # A chave é refeita aqui (e não lida do banco) para valer também nos registros importados antes da regra
     campos = ('id', 'campo1', 'valor1', 'campo2', 'valor2')
-    registros = [(r[0], chave_comparavel(*r[1:])) for r in ExtratoConsorcio.objects.filter(situacao=situacao).values_list(*campos)]
+    registros = [(r[0], chave_comparavel(*r[1:])) for r in cfg.Extrato.objects.filter(situacao=situacao).values_list(*campos)]
     vezes = Counter(chave for _, chave in registros)
-    ja_existe = {chave_comparavel(*r[1:]) for r in ExtratoConsorcio.objects.filter(situacao__in=frente).values_list(*campos)}
+    ja_existe = {chave_comparavel(*r[1:]) for r in cfg.Extrato.objects.filter(situacao__in=frente).values_list(*campos)}
     return {id_ for id_, chave in registros if vezes[chave] > 1 or chave in ja_existe}
 
 
-def _separar_pagos(situacao):
+def _separar_pagos(cfg, situacao):
     """Compara as chaves com os Emitidos do Consórcio (Produção) e move cada registro para Pagos ou Não Pagos.
     Devolve (pagos, não pagos, duplicados que ficaram) ou None se não há Emitidos para comparar."""
-    emitidos = RegistroProducao.objects.filter(agrupamento=_agrupamento(), agrupamento__isnull=False, fase__iexact='EMITIDOS')
+    emitidos = RegistroProducao.objects.filter(agrupamento=cfg.agrupamento(), agrupamento__isnull=False, fase__iexact='EMITIDOS')
     if not emitidos.exists():
         return None
-    duplicados = _ids_duplicados(situacao)
+    duplicados = _ids_duplicados(cfg, situacao)
     na_producao, pagos, nao_pagos = {}, [], []
     with transaction.atomic():
-        registros = ExtratoConsorcio.objects.filter(situacao=situacao).only('id', 'valor1', 'valor2', 'campo1', 'campo2')
+        registros = cfg.Extrato.objects.filter(situacao=situacao).only('id', 'valor1', 'valor2', 'campo1', 'campo2')
         for r in registros:
             if r.id in duplicados:
                 continue
@@ -460,7 +472,7 @@ def _separar_pagos(situacao):
         agora = timezone.now()
         for ids, destino in ((pagos, 'PAGOS'), (nao_pagos, 'NAO_PAGOS')):
             for i in range(0, len(ids), 500):
-                lote = ExtratoConsorcio.objects.filter(id__in=ids[i:i + 500])
+                lote = cfg.Extrato.objects.filter(id__in=ids[i:i + 500])
                 # A data do envio é a da primeira saída de Pendentes: "Conferir de novo" não troca
                 lote.filter(enviado_em__isnull=True).update(enviado_em=agora)
                 lote.update(situacao=destino)
@@ -468,11 +480,12 @@ def _separar_pagos(situacao):
 
 
 @login_required
-def painel(request):
+def painel(request, produto='consorcio'):
+    cfg = PRODUTOS[produto]
     nivel = _nivel(request.user, 'fin_form')
     if nivel == 0:
         return _negado(request)
-    totais = {t['situacao']: t for t in ExtratoConsorcio.objects.order_by().values('situacao').annotate(qtd=Count('id'), valor=Sum('valor'))}
+    totais = {t['situacao']: t for t in cfg.Extrato.objects.order_by().values('situacao').annotate(qtd=Count('id'), valor=Sum('valor'))}
     visual = {'importados': ('fa-file-import', 'primary', 'Linhas novas do extrato'),
               'pendentes': ('fa-exclamation-triangle', 'warning', 'Aguardando conferência'),
               'nao-pagos': ('fa-times-circle', 'danger', 'Não encontrados na Produção'),
@@ -484,67 +497,68 @@ def painel(request):
         cards.append({'slug': slug, 'titulo': SITUACOES[sit], 'qtd': t.get('qtd', 0), 'valor': t.get('valor') or 0,
                       'icone': icone, 'cor': cor, 'legenda': legenda,
                       'pode_apagar': nivel >= 2 and t.get('qtd') and slug in ('importados', 'pendentes')})
-    return render(request, 'core/financeiro/formularios/extrato_consorcio_painel.html', {'cards': cards})
+    return render(request, 'core/financeiro/formularios/extrato_consorcio_painel.html', {'cards': cards, **_contexto(cfg)})
 
 
-def _executar_acao(request, situacao, nivel):
+def _executar_acao(cfg, request, situacao, nivel):
     """Ações da lista e do painel. Devolve True se a pessoa deve voltar para o painel."""
     acao = request.POST.get('acao', '')
-    registros = ExtratoConsorcio.objects.filter(situacao=situacao)
+    registros = cfg.Extrato.objects.filter(situacao=situacao)
     if nivel < (3 if acao == 'excluir' else 2):
         messages.error(request, 'Seu nível de acesso não permite essa ação.')
     elif acao == 'validar' and situacao == 'IMPORTADOS':
         with transaction.atomic():
-            achados = cruzar(registros)
+            achados = cruzar(cfg, registros)
             qtd = registros.update(situacao='PENDENTES')
         messages.success(request, f'{qtd} registo(s) enviados para Pendentes.')
         if qtd:
-            messages.info(request, f'Cruzamento pelo Documento: {achados} encontrado(s) nos Emitidos do Consórcio e '
+            messages.info(request, f'Cruzamento pelo Documento: {achados} encontrado(s) nos Emitidos do {cfg.nome} e '
                                    f'{qtd - achados} não encontrado(s).')
-        registrar_auditoria_backend(usuario=request.user, acao="Editou", detalhe=f'Extrato Consórcio: {qtd} de Importados para Pendentes')
+        registrar_auditoria_backend(usuario=request.user, acao="Editou", detalhe=f'Extrato {cfg.nome}: {qtd} de Importados para Pendentes')
     elif acao == 'separar' and situacao in ('PENDENTES', 'NAO_PAGOS'):
         with transaction.atomic():
-            cruzar(registros)      # atualiza os dados do cliente antes de separar
-            resultado = _separar_pagos(situacao)
+            cruzar(cfg, registros)      # atualiza os dados do cliente antes de separar
+            resultado = _separar_pagos(cfg, situacao)
         if resultado is None:
-            messages.error(request, 'Não há Emitidos do Consórcio em Produção para comparar. Nada foi movido.')
+            messages.error(request, f'Não há Emitidos do {cfg.nome} em Produção para comparar. Nada foi movido.')
             return False
         pagos, nao_pagos, duplicados = resultado
         messages.success(request, f'{pagos} registo(s) em Pagos e {nao_pagos} em Não Pagos.')
         if duplicados:
             messages.warning(request, f'{duplicados} registo(s) duplicado(s) ficaram em Pendentes (em vermelho). Apague os que sobram e envie de novo.')
         registrar_auditoria_backend(usuario=request.user, acao="Editou",
-                                    detalhe=f'Extrato Consórcio: {pagos} pagos, {nao_pagos} não pagos, {duplicados} duplicados')
+                                    detalhe=f'Extrato {cfg.nome}: {pagos} pagos, {nao_pagos} não pagos, {duplicados} duplicados')
     elif acao == 'apagar_todos' and situacao in ('IMPORTADOS', 'PENDENTES'):
         qtd = registros.delete()[0]
         messages.success(request, f'{qtd} registo(s) de {SITUACOES[situacao]} apagado(s) com sucesso!')
-        registrar_auditoria_backend(usuario=request.user, acao="Excluiu", detalhe=f'Extrato Consórcio: todos os {SITUACOES[situacao]} ({qtd} registos)')
+        registrar_auditoria_backend(usuario=request.user, acao="Excluiu", detalhe=f'Extrato {cfg.nome}: todos os {SITUACOES[situacao]} ({qtd} registos)')
         return True
     elif acao == 'excluir':
         qtd = registros.filter(id__in=[i for i in request.POST.getlist('ids_selecionados') if i.isdigit()]).delete()[0]
         if qtd:
             messages.success(request, f'{qtd} registo(s) apagado(s) com sucesso!')
-            registrar_auditoria_backend(usuario=request.user, acao="Excluiu", detalhe=f'Extrato Consórcio: {qtd} de {SITUACOES[situacao]}')
+            registrar_auditoria_backend(usuario=request.user, acao="Excluiu", detalhe=f'Extrato {cfg.nome}: {qtd} de {SITUACOES[situacao]}')
         else:
             messages.warning(request, 'Nenhum registo selecionado.')
     return False
 
 
 @login_required
-def lista(request, slug):
+def lista(request, slug, produto='consorcio'):
+    cfg = PRODUTOS[produto]
     nivel = _nivel(request.user, 'fin_form')
     situacao = SLUGS.get(slug)
     if nivel == 0 or not situacao:
         return _negado(request)
     if request.method == 'POST':
-        voltar_ao_painel = _executar_acao(request, situacao, nivel)
-        return redirect('extrato_consorcio_painel') if voltar_ao_painel else redirect('extrato_consorcio_lista', slug)
+        voltar_ao_painel = _executar_acao(cfg, request, situacao, nivel)
+        return redirect(f'extrato_{cfg.chave}_painel') if voltar_ao_painel else redirect(f'extrato_{cfg.chave}_lista', slug)
 
-    consulta, escolhida, datas = _registros_do_card(request, situacao)
+    consulta, escolhida, datas = _registros_do_card(cfg, request, situacao)
     titulos, linhas = _tabela(list(consulta), com_envio=situacao in COM_ENVIO)
     return render(request, 'core/financeiro/formularios/extrato_consorcio_lista.html', {
         'slug': slug, 'titulo': SITUACOES[situacao], 'titulos': titulos, 'linhas': linhas,
         'com_envio': situacao in COM_ENVIO, 'datas_envio': datas, 'enviado': escolhida,
         'total_filtrado': sum((r.valor for r, _ in linhas if r.valor is not None), Decimal(0)),
-        'ids_duplicados': _ids_duplicados(situacao), 'pode_editar': nivel >= 2, 'pode_excluir': nivel >= 3,
+        **_contexto(cfg), 'ids_duplicados': _ids_duplicados(cfg, situacao), 'pode_editar': nivel >= 2, 'pode_excluir': nivel >= 3,
     })

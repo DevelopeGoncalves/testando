@@ -333,6 +333,11 @@
                                     </div>
 
                                     <div class="d-flex align-items-center mb-2 mt-3">
+                                        <input type="range" name="{{ form.fin_proc_extrato_banescap.name }}" id="{{ form.fin_proc_extrato_banescap.id_for_label }}" class="slider-switch child-slider me-2 val-{{ form.fin_proc_extrato_banescap.value|default:0 }}" min="0" max="3" value="{{ form.fin_proc_extrato_banescap.value|default:0 }}">
+                                        <label class="mb-0 label-cinza" style="cursor: pointer;" for="{{ form.fin_proc_extrato_banescap.id_for_label }}">Proc. Extrato Banescap</label>
+                                    </div>
+
+                                    <div class="d-flex align-items-center mb-2 mt-3">
                                         <input type="range" name="{{ form.fin_rel.name }}" id="{{ form.fin_rel.id_for_label }}" class="slider-switch child-slider me-2 val-{{ form.fin_rel.value|default:0 }}" min="0" max="3" value="{{ form.fin_rel.value|default:0 }}">
                                         <label class="mb-0 label-cinza" style="cursor: pointer;" for="{{ form.fin_rel.id_for_label }}">Relatórios</label>
                                     </div>
