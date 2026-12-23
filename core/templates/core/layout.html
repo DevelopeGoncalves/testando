@@ -17,7 +17,8 @@
            da tabela inteira (milhares de linhas) varias vezes, e era isso que demorava. */
         #tabela-base-novo:not(.dt-pronta),
         #tabela-base-renovacao:not(.dt-pronta),
-        #tabela-base-endosso:not(.dt-pronta) { display: none; }
+        #tabela-base-endosso:not(.dt-pronta),
+        .tabela-grande:not(.dt-pronta) { display: none; }
         /* ==========================================================================
            TEMA MODERNO LIGHT COM IDENTIDADE VISUAL DA MARCA (SIDEBAR DARK)
            ========================================================================== */
@@ -963,6 +964,7 @@
             // Traducao embutida: antes buscava um arquivo no cdn.datatables.net e a
             // tabela so montava depois que ele chegava (ou falhava).
             language: {
+                thousands: '.',
                 emptyTable: 'Nenhum registro encontrado',
                 info: 'Mostrando de _START_ até _END_ de _TOTAL_ registros',
                 infoEmpty: 'Mostrando 0 até 0 de 0 registros',

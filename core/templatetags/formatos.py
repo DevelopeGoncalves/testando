@@ -13,6 +13,15 @@ def moeda_br(value):
 
 
 @register.filter
+def milhar(value):
+    """Quantidade com ponto de milhar: 5116 -> 5.116."""
+    try:
+        return f"{int(value or 0):,}".replace(",", ".")
+    except (TypeError, ValueError):
+        return value
+
+
+@register.filter
 def atendente_fmt(texto):
     """Quem atendeu/cadastrou, como "matrícula - nome" (texto antigo que não acha usuário fica como está)."""
     from core.atendentes import formatar_atendente

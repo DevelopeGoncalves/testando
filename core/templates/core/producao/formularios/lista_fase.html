@@ -1,4 +1,5 @@
 {% extends 'core/layout.html' %}
+{% load formatos %}
 
 {% block title %}Produção - Formulários{% endblock %}
 
@@ -130,7 +131,7 @@
                 {% if pode_editar %}
                 {% if fase_nome == 'Importados' or fase_nome == 'Pendentes' %}
                 <button id="btn-filtro-duplicados" type="button" class="btn btn-outline-danger me-1 fw" onclick="toggleFiltroDuplicados()">
-                    <i class="fas fa-filter"></i> Duplicados{% if ids_duplicados %} ({{ ids_duplicados|length }}){% endif %}
+                    <i class="fas fa-filter"></i> Duplicados{% if ids_duplicados %} ({{ ids_duplicados|length|milhar }}){% endif %}
                 </button>
                 {% endif %}
                 {% endif %}
@@ -175,7 +176,8 @@
                 <input type="hidden" name="acao" value="excluir">
                 
                 <div class="table-responsive w-100">
-                    <table class="table table-striped table-hover mb-0 w-100" id="tabela-fase" style="font-size: 0.85rem;">
+                    <div class="tabela-loading text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span> Carregando...</div>
+                    <table class="table table-striped table-hover mb-0 w-100 tabela-grande" id="tabela-fase" style="font-size: 0.85rem;">
                         <thead class="table-light">
                             <tr>
                                 {% if pode_excluir %}
@@ -191,89 +193,11 @@
                             </tr>
                         </thead>
                         <tbody>
-                            {% for reg in registros %}
-                            <tr 
-                            
-                                {# O leitor tambem abre a ficha, mas ela vem bloqueada para edicao (ver aplicarModoSomenteLeitura). #}
-                                class="tr-clickable{% if reg.id in ids_duplicados %} table-danger{% elif reg.id in ids_sem_seguradora %} table-warning linha-sem-seguradora{% endif %}" ondblclick="abrirDetalhes(this)" style="cursor: pointer;"
-
-                                data-id="{{ reg.id }}"
-                                data-mes="{{ reg.mes_producao|default:'' }}"
-                                data-seguradora="{{ reg.seguradora.id|default:'' }}"
-                                data-gruporamo="{{ reg.grupo_ramo_id|default:'' }}"
-                                data-tipodoc="{{ reg.tipo_documento_id|default:'' }}"
-                                data-documento="{{ reg.documento|default:'' }}"
-                                data-endosso="{{ reg.endosso|default:'' }}"
-                                data-motivo_endosso="{{ reg.motivo_endosso|default:'' }}"
-                                data-qtdparcelas="{{ reg.qtd_parcelas|default:'' }}"
-                                data-iniciovig="{{ reg.inicio_vigencia|date:'Y-m-d'|default:'' }}" 
-                                data-fimvig="{{ reg.fim_vigencia|date:'Y-m-d'|default:'' }}"
-                                data-renovacao_propria="{{ reg.renovacao_propria|default:'' }}"
-                                data-tipopessoa="{{ reg.tipo_pessoa|default:'' }}"                               
-                                data-cpfcnpj="{{ reg.cpf_cnpj|default:'' }}"
-                                data-clienteid="{{ reg.cliente_cadastro_id|default:'' }}"
-                                data-cliente="{{ reg.cliente|default:'' }}"
-                                data-nomesocial="{{ reg.nome_social|default:'' }}"
-                                data-celular="{{ reg.celular|default:'' }}"
-                                data-telefone="{{ reg.telefone|default:'' }}"
-                                data-email="{{ reg.email|default:'' }}"
-                                data-unidade="{% if reg.unidade %}{{ reg.unidade.id }}{% endif %}"
-                                data-superintendencia="{{ reg.superintendencia|default:'' }}"
-                                data-nomeunidade="{{ reg.nome_unidade|default:'' }}"
-                                data-grupo="{{ reg.grupo|default:'' }}"
-                                data-colaborador="{{ reg.colaborador|default:'' }}"
-                                data-gerente="{{ reg.gerente_agencia|default:'' }}"
-                                data-superintendente="{{ reg.superintendente|default:'' }}"
-                                data-premio="{{ reg.premio_bruto|default:'' }}"
-                                data-premio_liquido="{{ reg.premio_liquido|default:'' }}"
-                                data-comissao="{{ reg.perc_comissao|default:'' }}"
-                                data-realizado="{{ reg.realizado|default:'' }}"
-                                data-observacoes="{{ reg.observacoes|default:'' }}"
-                            >
-                                {% if pode_excluir %}
-                                <td class="text-center" onclick="event.stopPropagation()">
-                                    {# Em Emitidos, o Gestor (perfil) so apaga o mes em aberto; o superusuario apaga qualquer mes. #}
-                                    {% if fase_nome == 'Emitidos' and reg.mes_producao != mes_atual and not exclusao_emitidos_sem_restricao_mes %}
-                                    <span class="text-muted" title="Em Emitidos só é possível apagar registos do mês em aberto ({{ mes_atual }})">—</span>
-                                    {% else %}
-                                    <input type="checkbox" name="ids_selecionados" value="{{ reg.id }}" class="chk-row" {% if reg.id in ids_duplicados %}checked{% endif %}>
-                                    {% endif %}
-                                </td>
-                                {% endif %}
-                                
-                                <td style="display:none;" class="dados-endossos-extras">
-                                    {% for exp in reg.endossos_extras.all %}
-                                    <span class="extra-item"
-                                          data-mes="{{ exp.mes_producao|default:'' }}"
-                                          data-endosso="{{ exp.endosso|default:'' }}"
-                                          data-motivo="{{ exp.motivo_endosso|default:'' }}"
-                                          data-iniciovig="{{ exp.inicio_vigencia|date:'Y-m-d'|default:'' }}"
-                                          data-fimvig="{{ exp.fim_vigencia|date:'Y-m-d'|default:'' }}"
-                                          data-qtdparcelas="{{ exp.qtd_parcelas|default:'' }}"
-                                          data-renovacao="{{ exp.renovacao_propria|default:'' }}"
-                                          data-premio="{{ exp.premio_bruto|default:'' }}"
-                                          data-premioliquido="{{ exp.premio_liquido|default:'' }}"
-                                          data-comissao="{{ exp.perc_comissao|default:'' }}"
-                                          data-realizado="{{ exp.realizado|default:'' }}"
-                                          data-unidade="{{ exp.unidade|default:'' }}"
-                                          data-superintendencia="{{ exp.superintendencia|default:'' }}"
-                                          data-nomeunidade="{{ exp.nome_unidade|default:'' }}"
-                                          data-grupo="{{ exp.grupo|default:'' }}"
-                                          data-colaborador="{{ exp.colaborador|default:'' }}"
-                                          data-gerente="{{ exp.gerente_agencia|default:'' }}"
-                                          data-superintendente="{{ exp.superintendente|default:'' }}">
-                                    </span>
-                                    {% endfor %}
-                                </td>
-
-                                {% if fase_nome == 'Emitidos' %}<td>{{ reg.mes_producao|default:"-" }}</td>{% endif %}
-                                <td>{{ reg.seguradora.seguradora|default:"-" }}</td>
-                                <td>{{ reg.grupo_ramo|default:"-" }}</td>
-                                <td>{{ reg.tipo_documento.tipo_documento|default:"-" }}</td>
-                                <td>{{ reg.documento|default:"-" }}</td>
-                                <td>{{ reg.cliente|default:"-" }}</td>
-                            </tr>
-                            {% endfor %}
+                            {# Linha enxuta de propósito: são milhares. Os dados da ficha vêm do servidor em abrirFicha(). #}
+                            {% for reg in registros %}<tr class="tr-clickable{% if reg.id in ids_duplicados %} table-danger{% elif reg.id in ids_sem_seguradora %} table-warning linha-sem-seguradora{% endif %}" ondblclick="abrirFicha(this)" data-id="{{ reg.id }}">
+{% if pode_excluir %}<td class="text-center" onclick="event.stopPropagation()">{# Em Emitidos, o Gestor (perfil) so apaga o mes em aberto; o superusuario apaga qualquer mes. #}{% if fase_nome == 'Emitidos' and reg.mes_producao != mes_atual and not exclusao_emitidos_sem_restricao_mes %}<span class="text-muted" title="Em Emitidos só é possível apagar registos do mês em aberto ({{ mes_atual }})">—</span>{% else %}<input type="checkbox" name="ids_selecionados" value="{{ reg.id }}" class="chk-row"{% if reg.id in ids_duplicados %} checked{% endif %}>{% endif %}</td>{% endif %}<td style="display:none;"></td>
+{% if fase_nome == 'Emitidos' %}<td>{{ reg.mes_producao|default:"-" }}</td>{% endif %}<td>{{ reg.seguradora.seguradora|default:"-" }}</td><td>{{ reg.grupo_ramo|default:"-" }}</td><td>{{ reg.tipo_documento.tipo_documento|default:"-" }}</td><td>{{ reg.documento|default:"-" }}</td><td>{{ reg.cliente|default:"-" }}</td></tr>
+{% endfor %}
                         </tbody>
                     </table>
                 </div>
@@ -730,6 +654,26 @@
         const linhaEmBranco = document.createElement('tr');
         abrirDetalhes(linhaEmBranco);
         document.getElementById('ficha-titulo-texto').textContent = 'Novo Registo';
+    }
+
+    // A lista traz só o que aparece na tela; os outros dados do registo são pedidos aqui, na hora de abrir.
+    let fichaCarregando = false;
+    function abrirFicha(linha) {
+        if (fichaCarregando) return;
+        fichaCarregando = true;
+        document.body.style.cursor = 'progress';
+        fetch(`${window.location.pathname}?ficha=${linha.dataset.id}`)
+            .then(r => {
+                if (!r.ok || r.redirected) throw new Error(r.status);
+                return r.text();
+            })
+            .then(html => {
+                const modelo = document.createElement('template');
+                modelo.innerHTML = html;
+                abrirDetalhes(modelo.content.querySelector('tr'));
+            })
+            .catch(() => avisoElegante('Não foi possível abrir este registo. Atualize a página e tente de novo.', 'Ficha do registo'))
+            .finally(() => { fichaCarregando = false; document.body.style.cursor = ''; });
     }
 
     function abrirDetalhes(row) {

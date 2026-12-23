@@ -51,7 +51,8 @@
             <form id="form-delete-clientes" method="post" action="{% url 'excluir_em_massa' %}">
                 {% csrf_token %}
                 <input type="hidden" name="tipo_massa" value="cliente">
-                <table class="table table-striped table-hover mb-0" id="tabela-clientes" style="width:100%; font-size: 0.9rem;">
+                <div class="tabela-loading text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span> Carregando...</div>
+                <table class="table table-striped table-hover mb-0 tabela-grande" id="tabela-clientes" style="width:100%; font-size: 0.9rem;">
                     <thead class="table-light">
                         <tr>
                             <th width="2%" class="text-center"><input type="checkbox" class="chk-delete" onclick="toggleDeleteAll(this)"></th>
@@ -70,38 +71,10 @@
                         </tr>
                     </thead>
                     <tbody>
-                        {% for c in clientes %}
-                        <tr 
-                            {% if request.user.is_superuser or request.user.perfil.base_form_clientes > 2 %}
-                            class="tr-clickable" ondblclick="editarCliente(this)" 
-                            {% endif %}
-                            data-id="{{ c.id }}" 
-                            data-tipo="{{ c.tipo_pessoa.id|default:'' }}"
-                            data-doc="{{ c.cpf_cnpj|default:'' }}"
-                            data-nome="{{ c.nome|default:'' }}"
-                            data-nomesocial="{{ c.nome_social|default:'' }}"
-                            data-cel="{{ c.celular|default:'' }}"
-                            data-tel="{{ c.telefone|default:'' }}"
-                            data-email="{{ c.email|default:'' }}"
-                            data-obs="{{ c.observacoes|default:'' }}">
-                            
-                            <td class="text-center" onclick="event.stopPropagation()">
-                                <input type="checkbox" name="ids_excluir" value="{{ c.id }}" class="chk-delete chk-row">
-                            </td>
-                            <td class="text-center">{{ c.documento_formatado|default:'-' }}</td>
-                            <td class="text-start">{{ c.nome }}</td>
-                            <td class="text-start">{{ c.logradouro|default:'-' }}</td>
-                            <td class="text-center">{{ c.numero|default:'-' }}</td>
-                            <td class="text-start">{{ c.complemento|default:'-' }}</td>
-                            <td class="text-start">{{ c.bairro|default:'-' }}</td>
-                            <td class="text-center">{{ c.cep|default:'-' }}</td>
-                            <td class="text-start">{{ c.cidade|default:'-' }}</td>
-                            <td class="text-center">{{ c.uf|default:'-' }}</td>
-                            <td class="text-center">{{ c.situacao_cadastral|default:'-' }}</td>
-                            <td class="text-center">{{ c.celular|default:'-' }}</td>
-                            <td class="text-start">{{ c.email|default:'-' }}</td>
-                        </tr>
-                        {% endfor %}
+                        {# Linha enxuta de propósito: são milhares. Os dados do pop-up vêm do servidor em editarCliente(). #}
+                        {% for c in clientes %}<tr{% if pode_editar_cliente %} class="tr-clickable" ondblclick="editarCliente(this)"{% endif %} data-id="{{ c.id }}">
+<td class="text-center" onclick="event.stopPropagation()"><input type="checkbox" name="ids_excluir" value="{{ c.id }}" class="chk-delete chk-row"></td><td class="text-center">{{ c.documento_formatado|default:'-' }}</td><td class="text-start">{{ c.nome }}</td><td class="text-start">{{ c.logradouro|default:'-' }}</td><td class="text-center">{{ c.numero|default:'-' }}</td><td class="text-start">{{ c.complemento|default:'-' }}</td><td class="text-start">{{ c.bairro|default:'-' }}</td><td class="text-center">{{ c.cep|default:'-' }}</td><td class="text-start">{{ c.cidade|default:'-' }}</td><td class="text-center">{{ c.uf|default:'-' }}</td><td class="text-center">{{ c.situacao_cadastral|default:'-' }}</td><td class="text-center">{{ c.celular|default:'-' }}</td><td class="text-start">{{ c.email|default:'-' }}</td></tr>
+{% endfor %}
                     </tbody>
                 </table>
             </form>
@@ -178,7 +151,6 @@
 {% endblock %}
 
 {% block scripts %}
-{{ dados_clientes|json_script:"dados-clientes" }}
 <script>
     $(document).ready(function() { 
         iniciarTabelaExcel('tabela-clientes'); 
@@ -249,8 +221,6 @@
         window.limparValidacaoDocCliente = limpar;
     })();
 
-    var DADOS_CLIENTES = JSON.parse(document.getElementById('dados-clientes').textContent || '{}');
-
     // Mostra só os blocos que valem para o Tipo de Pessoa escolhido (CPF = Física, CNPJ = Jurídica).
     function atualizarSecoesCliente() {
         var escolhido = $('#id_tipo_pessoa').val() !== '';
@@ -285,9 +255,19 @@
         }
     }
 
+    // Os dados do cliente são pedidos ao servidor na hora de abrir (a lista traz só o que aparece na tela).
+    var clienteCarregando = false;
     function editarCliente(row) {
-        var id = row.getAttribute('data-id');
-        var dados = DADOS_CLIENTES[id] || {};
+        if (clienteCarregando) return;
+        clienteCarregando = true;
+        fetch(location.pathname + '?dados=' + row.getAttribute('data-id'))
+            .then(function (r) { if (!r.ok || r.redirected) throw new Error(r.status); return r.json(); })
+            .then(function (dados) { abrirCliente(row.getAttribute('data-id'), dados); })
+            .catch(function () { avisoElegante('Não foi possível abrir este cliente. Atualize a página e tente de novo.', 'Clientes'); })
+            .finally(function () { clienteCarregando = false; });
+    }
+
+    function abrirCliente(id, dados) {
         $('#cliente_id_hidden').val(id);
         Object.keys(dados).forEach(function (campo) { $('#id_' + campo).val(dados[campo]); });
 

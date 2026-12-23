@@ -19,7 +19,7 @@
             {% if pode_editar %}
             {% if slug == 'importados' or slug == 'pendentes' %}
             <button id="btn-filtro-duplicados" type="button" class="btn btn-outline-danger me-1 fw" onclick="alternarDuplicados()">
-                <i class="fas fa-filter"></i> <span>Duplicados{% if ids_duplicados %} ({{ ids_duplicados|length }}){% endif %}</span>
+                <i class="fas fa-filter"></i> <span>Duplicados{% if ids_duplicados %} ({{ ids_duplicados|length|milhar }}){% endif %}</span>
             </button>
             {% endif %}
             {% if slug == 'importados' %}
@@ -50,7 +50,7 @@
             {% if slug == 'pagos' %}<option value="sem-data"{% if data == 'sem-data' %} selected{% endif %}>Sem data (pagos antes desta coluna existir)</option>{% endif %}
         </select>
         {% if data %}<a href="{% url rota_lista slug %}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-times"></i> Limpar</a>{% endif %}
-        <span class="ms-2 text-muted">{{ linhas|length }} registo(s) &middot; Total: <strong>{{ total_filtrado|moeda_br }}</strong></span>
+        <span class="ms-2 text-muted">{{ linhas|length|milhar }} registo(s) &middot; Total: <strong>{{ total_filtrado|moeda_br }}</strong></span>
     </form>
     {% endif %}
 
@@ -61,7 +61,8 @@
             <input type="hidden" name="ids">
             {% if linhas %}
             <div class="table-responsive w-100">
-                <table class="table table-striped table-hover mb-0 w-100 text-nowrap" id="tabela-extrato" style="font-size: 0.85rem;">
+                <div class="tabela-loading text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span> Carregando...</div>
+                <table class="table table-striped table-hover mb-0 w-100 text-nowrap tabela-grande" id="tabela-extrato" style="font-size: 0.85rem;">
                     <thead class="table-light">
                         <tr>
                             <th width="2%" class="text-center">{% if pode_marcar %}<input type="checkbox" class="chk-delete" title="Marcar todos os que aparecem no filtro" onclick="marcarTodos(this)">{% endif %}</th>
@@ -69,12 +70,8 @@
                         </tr>
                     </thead>
                     <tbody>
-                        {% for r, valores in linhas %}
-                        <tr{% if r.id in ids_duplicados %} class="table-danger"{% endif %}>
-                            <td class="text-center">{% if pode_marcar %}<input type="checkbox" value="{{ r.id }}" class="chk-row">{% endif %}</td>
-                            {% for v, eh_valor in valores %}{% if eh_valor %}<td data-order="{{ v|stringformat:'s' }}">{{ v|moeda_br }}</td>{% else %}<td>{{ v|default:"-" }}</td>{% endif %}{% endfor %}
-                        </tr>
-                        {% endfor %}
+                        {% for r, valores in linhas %}<tr{% if r.id in ids_duplicados %} class="table-danger"{% endif %}><td class="text-center">{% if pode_marcar %}<input type="checkbox" value="{{ r.id }}" class="chk-row">{% endif %}</td>{% for v, eh_valor in valores %}{% if eh_valor %}<td data-order="{{ v|stringformat:'s' }}">{{ v|moeda_br }}</td>{% else %}<td>{{ v|default:"-" }}</td>{% endif %}{% endfor %}</tr>
+{% endfor %}
                     </tbody>
                 </table>
             </div>
@@ -106,7 +103,7 @@
     function executarSelecionados(acao, mensagem, opcoes) {
         const ids = tableInstance ? tableInstance.rows().nodes().to$().find('.chk-row:checked').map((_, c) => c.value).get() : [];
         if (!ids.length) { avisoElegante('Marque pelo menos um registo.'); return; }
-        executar(acao, mensagem.replace('{n}', ids.length), opcoes, ids);
+        executar(acao, mensagem.replace('{n}', ids.length.toLocaleString('pt-BR')), opcoes, ids);
     }
     function alternarDuplicados() {
         const total = {{ ids_duplicados|length }};
@@ -115,7 +112,7 @@
         const btn = document.getElementById('btn-filtro-duplicados');
         btn.classList.toggle('btn-outline-danger', !soDuplicados);
         btn.classList.toggle('btn-danger', soDuplicados);
-        btn.querySelector('span').textContent = soDuplicados ? 'Ver Todos' : 'Duplicados (' + total + ')';
+        btn.querySelector('span').textContent = soDuplicados ? 'Ver Todos' : 'Duplicados (' + total.toLocaleString('pt-BR') + ')';
         tableInstance.draw();
     }
     $(document).ready(function () {

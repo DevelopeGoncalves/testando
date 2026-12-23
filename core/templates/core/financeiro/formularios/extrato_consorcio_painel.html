@@ -28,7 +28,7 @@
                     <h6 class="card-subtitle text-muted fw-bold">{{ card.titulo|upper }}</h6>
                     <i class="fas {{ card.icone }} text-{{ card.cor }} fa-2x"></i>
                 </div>
-                <h2 class="card-title mb-0 fw-bold">{{ card.qtd }}</h2>
+                <h2 class="card-title mb-0 fw-bold">{{ card.qtd|milhar }}</h2>
                 <p class="text-muted small mt-0 mb-3">{{ card.legenda }}</p>
                 <div class="border-top pt-2 d-flex justify-content-between align-items-center mt-auto">
                     <span class="small text-muted fw-bold">Total:</span>
@@ -40,7 +40,7 @@
                 {% csrf_token %}
                 <input type="hidden" name="acao" value="apagar_todos">
                 <button type="button" class="btn btn-sm btn-outline-danger w-100"
-                        onclick="confirmarElegante('Apagar TODOS os {{ card.qtd }} registro(s) de {{ card.titulo }} do Extrato {{ linha_produto.nome }}? Esta ação não pode ser desfeita.', function () { document.getElementById('form-apagar-{{ card.slug }}').submit(); }, { titulo: 'Apagar todos os {{ card.titulo }}', textoConfirmar: 'Sim, apagar todos', corBotao: 'danger' })">
+                        onclick="confirmarElegante('Apagar TODOS os {{ card.qtd|milhar }} registro(s) de {{ card.titulo }} do Extrato {{ linha_produto.nome }}? Esta ação não pode ser desfeita.', function () { document.getElementById('form-apagar-{{ card.slug }}').submit(); }, { titulo: 'Apagar todos os {{ card.titulo }}', textoConfirmar: 'Sim, apagar todos', corBotao: 'danger' })">
                     <i class="fas fa-trash-alt"></i> Apagar todos os {{ card.titulo|lower }}
                 </button>
             </form>

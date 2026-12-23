@@ -22,6 +22,7 @@ from django.db.models import Count, Sum
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.views.decorators.gzip import gzip_page
 from django.views.decorators.http import require_POST
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
@@ -557,6 +558,7 @@ def _executar_acao(cfg, request, situacao, nivel):
 
 
 @login_required
+@gzip_page
 def lista(request, slug, produto='consorcio'):
     cfg = PRODUTOS[produto]
     nivel = _nivel(request.user, 'fin_form')

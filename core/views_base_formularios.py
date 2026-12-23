@@ -1,4 +1,5 @@
 from django.contrib import messages
+from django.views.decorators.gzip import gzip_page
 from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render, redirect, get_object_or_404
@@ -390,6 +391,7 @@ def lista_fundos_anbima(request):
 
 
 @login_required
+@gzip_page
 def lista_clientes(request):
 
     # negar acesso ao usuario
@@ -410,17 +412,24 @@ def lista_clientes(request):
         
     else:
         form = ClienteForm()
-    items = Cliente.objects.all().order_by('nome')
-    # Todos os campos de cada cliente (para preencher o pop-up de edição sem precisar de um data-* por campo)
-    campos = list(ClienteForm.base_fields.keys())
-    dados_clientes = {}
-    for c in items:
-        d = {}
-        for campo in campos:
-            valor = getattr(c, 'tipo_pessoa_id' if campo == 'tipo_pessoa' else campo, '')
-            d[campo] = valor.isoformat() if hasattr(valor, 'isoformat') else ('' if valor is None else str(valor))
-        dados_clientes[c.id] = d
-    return render(request, 'core/base/formularios/clientes.html', {'clientes': items, 'form_cliente': form, 'dados_clientes': dados_clientes})
+    # Mesma regra da tela: só quem pode editar abre o cadastro
+    pode_editar = user.is_superuser or user.perfil.base_form_clientes > 2
+    if 'dados' in request.GET:
+        # Todos os campos de um cliente, pedidos quando a pessoa abre o pop-up de edição
+        if not pode_editar:
+            return JsonResponse({'erro': 'Acesso negado.'}, status=403)
+        cliente_id = request.GET['dados']
+        cliente = get_object_or_404(Cliente, id=cliente_id if cliente_id.isdigit() else None)
+        dados = {}
+        for campo in ClienteForm.base_fields:
+            valor = getattr(cliente, 'tipo_pessoa_id' if campo == 'tipo_pessoa' else campo, '')
+            dados[campo] = valor.isoformat() if hasattr(valor, 'isoformat') else ('' if valor is None else str(valor))
+        return JsonResponse(dados)
+
+    items = Cliente.objects.only('cpf_cnpj', 'nome', 'logradouro', 'numero', 'complemento', 'bairro', 'cep', 'cidade',
+                                 'uf', 'situacao_cadastral', 'celular', 'email').order_by('nome')
+    return render(request, 'core/base/formularios/clientes.html', {
+        'clientes': items, 'form_cliente': form, 'pode_editar_cliente': pode_editar})
 
 
 @login_required

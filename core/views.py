@@ -37,6 +37,7 @@ from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth import login
 
 from django.views.decorators.cache import never_cache
+from django.views.decorators.gzip import gzip_page
 
 REMEMBER_ME_SECONDS = 24 * 60 * 60
 
@@ -1771,6 +1772,7 @@ def _faltam_campos_emissao(reg, sem_ramo=False):
 
 
 @login_required
+@gzip_page
 def producao_lista_fase(request, agrupamento_id, fase):
 
     user = request.user
@@ -2236,8 +2238,21 @@ def producao_lista_fase(request, agrupamento_id, fase):
                     messages.success(request, f'{len(ids_para_excluir)} registo(s) apagado(s) com sucesso!')
         return redirect('producao_lista_fase', agrupamento_id=agrupamento.id, fase=fase)
 
-    registros = RegistroProducao.objects.filter(agrupamento=agrupamento, fase__iexact=fase_banco).order_by('-id')
-    
+    # Dados completos de um registro, pedidos quando a pessoa abre a ficha dele
+    if 'ficha' in request.GET:
+        ficha_id = request.GET['ficha']
+        reg = get_object_or_404(
+            RegistroProducao.objects.select_related('seguradora', 'unidade').prefetch_related('endossos_extras'),
+            id=ficha_id if ficha_id.isdigit() else None, agrupamento=agrupamento, fase__iexact=fase_banco)
+        return render(request, 'core/producao/formularios/_ficha_registro.html', {'reg': reg})
+
+    # select_related: sem ele cada linha da tela fazia várias consultas ao banco
+    registros = (RegistroProducao.objects.filter(agrupamento=agrupamento, fase__iexact=fase_banco)
+                 .select_related('seguradora', 'grupo_ramo', 'tipo_documento')
+                 .only('mes_producao', 'documento', 'cliente', 'fase', 'seguradora__seguradora', 'tipo_documento__tipo_documento',
+                       'grupo_ramo__grupo_e_ramo', 'grupo_ramo__cod_ramo', 'grupo_ramo__ramo')
+                 .order_by('-id'))
+
     seguradoras_base = Seguradora.objects.all().order_by('seguradora')
     unidades = Unidade.objects.all().order_by('cid_unidade')
     tipos_doc = TipoDocumento.objects.all().order_by('tipo_documento')

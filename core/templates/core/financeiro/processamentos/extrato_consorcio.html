@@ -32,7 +32,7 @@
     {% if not pode_importar %}
     <div class="alert alert-info">Seu acesso permite apenas consultar.</div>
     {% elif importados %}
-    <div class="alert alert-warning">O card <strong>Importados</strong> já tem {{ importados }} registro(s). Envie-os para Pendentes ou apague-os antes de importar outra planilha.</div>
+    <div class="alert alert-warning">O card <strong>Importados</strong> já tem {{ importados|milhar }} registro(s). Envie-os para Pendentes ou apague-os antes de importar outra planilha.</div>
     {% else %}
     <div class="card shadow-sm mb-3"><div class="card-body">
         <h6 class="fw-bold text-primary"><i class="fas fa-file-excel"></i> 1. Escolha a planilha</h6>
