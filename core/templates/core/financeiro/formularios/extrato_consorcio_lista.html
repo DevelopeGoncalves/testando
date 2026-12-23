@@ -28,27 +28,28 @@
             <button class="btn btn-warning me-1 fw text-dark" onclick="executar('separar', 'Comparar as chaves com os Emitidos do {{ linha_produto.nome }}? Os encontrados vão para Pagos, os outros para Não Pagos, e os duplicados ficam em Pendentes.')"><i class="fas fa-paper-plane"></i> Enviar (Pagos / Não Pagos)</button>
             {% elif slug == 'nao-pagos' %}
             <button class="btn btn-warning me-1 fw text-dark" onclick="executar('separar', 'Comparar de novo com os Emitidos do {{ linha_produto.nome }}? Os que já estiverem lá passam para Pagos.')"><i class="fas fa-sync-alt"></i> Conferir de novo</button>
+            <button class="btn btn-primary me-1 fw" onclick="executarSelecionados('pagar', 'Transferir {n} registo(s) para Pagos, com a data de hoje em Pagamento em?')"><i class="fas fa-check-circle"></i> Transferir para Pagos</button>
             {% endif %}
-            <a class="btn btn-success me-1" href="{% url rota_exportar slug %}{% if enviado %}?enviado={{ enviado }}{% endif %}"><i class="fas fa-file-excel"></i> Exportar</a>
+            <a class="btn btn-success me-1" href="{% url rota_exportar slug %}{% if data %}?data={{ data }}{% endif %}"><i class="fas fa-file-excel"></i> Exportar</a>
             {% endif %}
             {% if pode_excluir %}
-            <button class="btn btn-danger me-1" onclick="confirmarExclusao('form-extrato-lista')"><i class="fas fa-trash-alt"></i></button>
+            <button class="btn btn-danger me-1" onclick="executarSelecionados('excluir', 'Excluir {n} registo(s)? Esta ação não pode ser desfeita.', { titulo: 'Confirmar exclusão', textoConfirmar: 'Excluir', corBotao: 'danger' })"><i class="fas fa-trash-alt"></i></button>
             {% endif %}
             <a href="{% url rota_painel %}" class="btn btn-outline-secondary"><i class="fas fa-arrow-left"></i> Voltar</a>
         </div>
     </div>
 
-    {% if com_envio %}
+    {% if titulo_data %}
     <form method="get" class="d-flex align-items-center flex-wrap gap-2 mb-3">
-        <label for="filtro-enviado" class="fw-bold mb-0"><i class="fas fa-calendar-alt text-primary"></i> Enviado em:</label>
-        <select id="filtro-enviado" name="enviado" class="form-select form-select-sm" style="width: auto;" onchange="this.form.submit()">
+        <label for="filtro-data" class="fw-bold mb-0"><i class="fas fa-calendar-alt text-primary"></i> {{ titulo_data }}:</label>
+        <select id="filtro-data" name="data" class="form-select form-select-sm" style="width: auto;" onchange="this.form.submit()">
             <option value="">Todas as datas</option>
-            {% for d in datas_envio %}
-            <option value="{{ d|date:'Y-m-d' }}"{% if enviado == d|date:'Y-m-d' %} selected{% endif %}>{{ d|date:'d/m/Y' }}</option>
+            {% for d in datas %}
+            <option value="{{ d|date:'Y-m-d' }}"{% if data == d|date:'Y-m-d' %} selected{% endif %}>{{ d|date:'d/m/Y' }}</option>
             {% endfor %}
-            <option value="sem-data"{% if enviado == 'sem-data' %} selected{% endif %}>Sem data (enviados antes desta coluna existir)</option>
+            {% if slug == 'pagos' %}<option value="sem-data"{% if data == 'sem-data' %} selected{% endif %}>Sem data (pagos antes desta coluna existir)</option>{% endif %}
         </select>
-        {% if enviado %}<a href="{% url rota_lista slug %}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-times"></i> Limpar</a>{% endif %}
+        {% if data %}<a href="{% url rota_lista slug %}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-times"></i> Limpar</a>{% endif %}
         <span class="ms-2 text-muted">{{ linhas|length }} registo(s) &middot; Total: <strong>{{ total_filtrado|moeda_br }}</strong></span>
     </form>
     {% endif %}
@@ -56,20 +57,21 @@
     <div class="tabela-container bg-white border rounded shadow-sm w-100" style="min-width: 0;">
         <form id="form-extrato-lista" method="post">
             {% csrf_token %}
-            <input type="hidden" name="acao" value="excluir">
+            <input type="hidden" name="acao">
+            <input type="hidden" name="ids">
             {% if linhas %}
             <div class="table-responsive w-100">
                 <table class="table table-striped table-hover mb-0 w-100 text-nowrap" id="tabela-extrato" style="font-size: 0.85rem;">
                     <thead class="table-light">
                         <tr>
-                            <th width="2%" class="text-center">{% if pode_excluir %}<input type="checkbox" class="chk-delete" onclick="toggleDeleteAll(this)">{% endif %}</th>
+                            <th width="2%" class="text-center">{% if pode_marcar %}<input type="checkbox" class="chk-delete" title="Marcar todos os que aparecem no filtro" onclick="marcarTodos(this)">{% endif %}</th>
                             {% for t in titulos %}<th>{{ t }}</th>{% endfor %}
                         </tr>
                     </thead>
                     <tbody>
                         {% for r, valores in linhas %}
                         <tr{% if r.id in ids_duplicados %} class="table-danger"{% endif %}>
-                            <td class="text-center">{% if pode_excluir %}<input type="checkbox" name="ids_selecionados" value="{{ r.id }}" class="chk-row">{% endif %}</td>
+                            <td class="text-center">{% if pode_marcar %}<input type="checkbox" value="{{ r.id }}" class="chk-row">{% endif %}</td>
                             {% for v, eh_valor in valores %}{% if eh_valor %}<td data-order="{{ v|stringformat:'s' }}">{{ v|moeda_br }}</td>{% else %}<td>{{ v|default:"-" }}</td>{% endif %}{% endfor %}
                         </tr>
                         {% endfor %}
@@ -87,13 +89,24 @@
 {% block scripts %}
 <script>
     let soDuplicados = false;
-    function executar(acao, mensagem) {
+    function executar(acao, mensagem, opcoes, ids) {
         if (!document.getElementById('tabela-extrato')) { avisoElegante('Não há registos neste card.'); return; }
         confirmarElegante(mensagem, function () {
             const form = document.getElementById('form-extrato-lista');
             form.querySelector('input[name="acao"]').value = acao;
+            form.querySelector('input[name="ids"]').value = (ids || []).join(',');
             form.submit();
-        });
+        }, opcoes);
+    }
+    // As linhas das outras páginas da tabela não ficam no DOM: os marcados são lidos pelo DataTables
+    function marcarTodos(origem) {
+        tableInstance.rows().nodes().to$().find('.chk-row').prop('checked', false);
+        tableInstance.rows({ search: 'applied' }).nodes().to$().find('.chk-row').prop('checked', origem.checked);
+    }
+    function executarSelecionados(acao, mensagem, opcoes) {
+        const ids = tableInstance ? tableInstance.rows().nodes().to$().find('.chk-row:checked').map((_, c) => c.value).get() : [];
+        if (!ids.length) { avisoElegante('Marque pelo menos um registo.'); return; }
+        executar(acao, mensagem.replace('{n}', ids.length), opcoes, ids);
     }
     function alternarDuplicados() {
         const total = {{ ids_duplicados|length }};

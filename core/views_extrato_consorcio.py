@@ -36,7 +36,12 @@ from .views_consorcio import (EXTENSOES, TAMANHO_MAX, _abas, _ler, _ler_bruto, _
 
 SITUACOES = dict(ExtratoConsorcio.SITUACOES)     # iguais nos dois produtos
 SLUGS = {'importados': 'IMPORTADOS', 'pendentes': 'PENDENTES', 'nao-pagos': 'NAO_PAGOS', 'pagos': 'PAGOS'}
-COM_ENVIO = ('NAO_PAGOS', 'PAGOS')     # cards que mostram (e filtram) a data em que saíram de Pendentes
+# Colunas de data de cada card: (título, campo). A última é a do filtro por data.
+# `enviado_em` guarda quando o registro entrou em Pagos, ou seja, a data do pagamento.
+DATAS_DO_CARD = {
+    'NAO_PAGOS': [('Importado em', 'importado_em')],
+    'PAGOS': [('Importado em', 'importado_em'), ('Pagamento em', 'enviado_em')],
+}
 
 # Campos da Produção (Consórcio) com que uma coluna da chave pode ser comparada: nome -> (rótulo, caminho no banco)
 CAMPOS_PRODUCAO = {
@@ -193,21 +198,22 @@ def cruzar(cfg, registros):
     return achados
 
 
-def _data_envio(registro):
-    return timezone.localtime(registro.enviado_em).strftime('%d/%m/%Y %H:%M') if registro.enviado_em else ''
+def _data_br(momento):
+    return timezone.localtime(momento).strftime('%d/%m/%Y %H:%M') if momento else ''
 
 
-def _tabela(registros, com_envio=False):
+def _tabela(registros, situacao):
     """(títulos, linhas) da planilha original, na mesma ordem, seguida das colunas do cruzamento.
-    Cada linha é (registro, [(valor, é_a_coluna_de_valores)]). Com `com_envio`, a 1ª coluna é a data do envio."""
+    Cada linha é (registro, [(valor, é_a_coluna_de_valores)]). As datas do card vêm primeiro."""
+    datas = DATAS_DO_CARD.get(situacao, [])
     originais = list(dict.fromkeys(c for r in registros for c in r.dados))
     extras = [c for c in COLUNAS_CRUZAMENTO if any(c in r.cruzamento for r in registros)]
     # Se a planilha já tem uma coluna com o mesmo nome (ex.: "Cliente"), a do sistema ganha "(sistema)"
     usados = {c.strip().upper() for c in originais}
-    titulos = (['Enviado em'] if com_envio else []) + originais + [f'{c} (sistema)' if c.upper() in usados else c for c in extras]
+    titulos = [t for t, _ in datas] + originais + [f'{c} (sistema)' if c.upper() in usados else c for c in extras]
     linhas = []
     for r in registros:
-        celulas = [(_data_envio(r), False)] if com_envio else []
+        celulas = [(_data_br(getattr(r, campo)), False) for _, campo in datas]
         celulas += [(r.valor, True) if c == r.coluna_valor and r.valor is not None else (r.dados.get(c, ''), False)
                     for c in originais]
         celulas += [(r.cruzamento.get(c, ''), False) for c in extras]
@@ -216,23 +222,24 @@ def _tabela(registros, com_envio=False):
 
 
 def _registros_do_card(cfg, request, situacao):
-    """Registros do card, já com o filtro "Enviado em" (?enviado=AAAA-MM-DD) nos cards Pagos / Não Pagos.
+    """Registros do card, já com o filtro por data (?data=AAAA-MM-DD) nos cards Pagos / Não Pagos.
     Devolve (registros, data escolhida, datas disponíveis)."""
     registros = cfg.Extrato.objects.filter(situacao=situacao)
-    if situacao not in COM_ENVIO:
+    if situacao not in DATAS_DO_CARD:
         return registros, '', []
-    datas = sorted({timezone.localtime(d).date() for d in registros.exclude(enviado_em__isnull=True)
-                    .values_list('enviado_em', flat=True)}, reverse=True)
-    escolhida = request.GET.get('enviado', '')
+    campo = DATAS_DO_CARD[situacao][-1][1]
+    datas = sorted({timezone.localtime(d).date() for d in registros.exclude(**{f'{campo}__isnull': True})
+                    .values_list(campo, flat=True)}, reverse=True)
+    escolhida = request.GET.get('data', '')
     if escolhida == 'sem-data':
-        registros = registros.filter(enviado_em__isnull=True)
+        registros = registros.filter(**{f'{campo}__isnull': True})
     elif escolhida:
         try:
             dia = datetime.date.fromisoformat(escolhida)
         except ValueError:
             escolhida = ''
         else:
-            registros = registros.filter(enviado_em__date=dia)
+            registros = registros.filter(**{f'{campo}__date': dia})
     return registros, escolhida, datas
 
 
@@ -249,7 +256,7 @@ def exportar(request, slug, produto='consorcio'):
         messages.warning(request, 'Não há registos neste card para exportar.')
         return redirect(f'extrato_{cfg.chave}_lista', slug)
 
-    titulos, linhas = _tabela(registros, com_envio=situacao in COM_ENVIO)
+    titulos, linhas = _tabela(registros, situacao)
     livro = openpyxl.Workbook()
     aba = livro.active
     aba.title = SITUACOES[situacao]
@@ -472,10 +479,8 @@ def _separar_pagos(cfg, situacao):
         agora = timezone.now()
         for ids, destino in ((pagos, 'PAGOS'), (nao_pagos, 'NAO_PAGOS')):
             for i in range(0, len(ids), 500):
-                lote = cfg.Extrato.objects.filter(id__in=ids[i:i + 500])
-                # A data do envio é a da primeira saída de Pendentes: "Conferir de novo" não troca
-                lote.filter(enviado_em__isnull=True).update(enviado_em=agora)
-                lote.update(situacao=destino)
+                cfg.Extrato.objects.filter(id__in=ids[i:i + 500]).update(
+                    situacao=destino, enviado_em=agora if destino == 'PAGOS' else None)
     return len(pagos), len(nao_pagos), len(duplicados)
 
 
@@ -489,7 +494,7 @@ def painel(request, produto='consorcio'):
     visual = {'importados': ('fa-file-import', 'primary', 'Linhas novas do extrato'),
               'pendentes': ('fa-exclamation-triangle', 'warning', 'Aguardando conferência'),
               'nao-pagos': ('fa-times-circle', 'danger', 'Não encontrados na Produção'),
-              'pagos': ('fa-check-circle', 'success', 'Encontrados na Produção')}
+              'pagos': ('fa-check-circle', 'success', 'Pagamento confirmado')}
     cards = []
     for slug, sit in SLUGS.items():
         t = totais.get(sit, {})
@@ -503,6 +508,7 @@ def painel(request, produto='consorcio'):
 def _executar_acao(cfg, request, situacao, nivel):
     """Ações da lista e do painel. Devolve True se a pessoa deve voltar para o painel."""
     acao = request.POST.get('acao', '')
+    ids = [i for i in request.POST.get('ids', '').split(',') if i.isdigit()]
     registros = cfg.Extrato.objects.filter(situacao=situacao)
     if nivel < (3 if acao == 'excluir' else 2):
         messages.error(request, 'Seu nível de acesso não permite essa ação.')
@@ -533,8 +539,15 @@ def _executar_acao(cfg, request, situacao, nivel):
         messages.success(request, f'{qtd} registo(s) de {SITUACOES[situacao]} apagado(s) com sucesso!')
         registrar_auditoria_backend(usuario=request.user, acao="Excluiu", detalhe=f'Extrato {cfg.nome}: todos os {SITUACOES[situacao]} ({qtd} registos)')
         return True
+    elif acao == 'pagar' and situacao == 'NAO_PAGOS':
+        qtd = registros.filter(id__in=ids).update(situacao='PAGOS', enviado_em=timezone.now())
+        if qtd:
+            messages.success(request, f'{qtd} registo(s) transferido(s) para Pagos.')
+            registrar_auditoria_backend(usuario=request.user, acao="Editou", detalhe=f'Extrato {cfg.nome}: {qtd} de Não Pagos para Pagos')
+        else:
+            messages.warning(request, 'Nenhum registo selecionado.')
     elif acao == 'excluir':
-        qtd = registros.filter(id__in=[i for i in request.POST.getlist('ids_selecionados') if i.isdigit()]).delete()[0]
+        qtd = registros.filter(id__in=ids).delete()[0]
         if qtd:
             messages.success(request, f'{qtd} registo(s) apagado(s) com sucesso!')
             registrar_auditoria_backend(usuario=request.user, acao="Excluiu", detalhe=f'Extrato {cfg.nome}: {qtd} de {SITUACOES[situacao]}')
@@ -555,10 +568,12 @@ def lista(request, slug, produto='consorcio'):
         return redirect(f'extrato_{cfg.chave}_painel') if voltar_ao_painel else redirect(f'extrato_{cfg.chave}_lista', slug)
 
     consulta, escolhida, datas = _registros_do_card(cfg, request, situacao)
-    titulos, linhas = _tabela(list(consulta), com_envio=situacao in COM_ENVIO)
+    titulos, linhas = _tabela(list(consulta), situacao)
     return render(request, 'core/financeiro/formularios/extrato_consorcio_lista.html', {
         'slug': slug, 'titulo': SITUACOES[situacao], 'titulos': titulos, 'linhas': linhas,
-        'com_envio': situacao in COM_ENVIO, 'datas_envio': datas, 'enviado': escolhida,
+        'titulo_data': DATAS_DO_CARD[situacao][-1][0] if situacao in DATAS_DO_CARD else '',
+        'datas': datas, 'data': escolhida,
         'total_filtrado': sum((r.valor for r, _ in linhas if r.valor is not None), Decimal(0)),
         **_contexto(cfg), 'ids_duplicados': _ids_duplicados(cfg, situacao), 'pode_editar': nivel >= 2, 'pode_excluir': nivel >= 3,
+        'pode_marcar': nivel >= 3 or (nivel == 2 and situacao == 'NAO_PAGOS'),
     })
