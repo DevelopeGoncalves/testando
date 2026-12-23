@@ -29,7 +29,7 @@
             {% elif slug == 'nao-pagos' %}
             <button class="btn btn-warning me-1 fw text-dark" onclick="executar('separar', 'Comparar de novo com os Emitidos do Consórcio? Os que já estiverem lá passam para Pagos.')"><i class="fas fa-sync-alt"></i> Conferir de novo</button>
             {% endif %}
-            <a class="btn btn-success me-1" href="{% url 'extrato_consorcio_exportar' slug %}"><i class="fas fa-file-excel"></i> Exportar</a>
+            <a class="btn btn-success me-1" href="{% url 'extrato_consorcio_exportar' slug %}{% if enviado %}?enviado={{ enviado }}{% endif %}"><i class="fas fa-file-excel"></i> Exportar</a>
             {% endif %}
             {% if pode_excluir %}
             <button class="btn btn-danger me-1" onclick="confirmarExclusao('form-extrato-lista')"><i class="fas fa-trash-alt"></i></button>
@@ -37,6 +37,21 @@
             <a href="{% url 'extrato_consorcio_painel' %}" class="btn btn-outline-secondary"><i class="fas fa-arrow-left"></i> Voltar</a>
         </div>
     </div>
+
+    {% if com_envio %}
+    <form method="get" class="d-flex align-items-center flex-wrap gap-2 mb-3">
+        <label for="filtro-enviado" class="fw-bold mb-0"><i class="fas fa-calendar-alt text-primary"></i> Enviado em:</label>
+        <select id="filtro-enviado" name="enviado" class="form-select form-select-sm" style="width: auto;" onchange="this.form.submit()">
+            <option value="">Todas as datas</option>
+            {% for d in datas_envio %}
+            <option value="{{ d|date:'Y-m-d' }}"{% if enviado == d|date:'Y-m-d' %} selected{% endif %}>{{ d|date:'d/m/Y' }}</option>
+            {% endfor %}
+            <option value="sem-data"{% if enviado == 'sem-data' %} selected{% endif %}>Sem data (enviados antes desta coluna existir)</option>
+        </select>
+        {% if enviado %}<a href="{% url 'extrato_consorcio_lista' slug %}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-times"></i> Limpar</a>{% endif %}
+        <span class="ms-2 text-muted">{{ linhas|length }} registo(s) &middot; Total: <strong>{{ total_filtrado|moeda_br }}</strong></span>
+    </form>
+    {% endif %}
 
     <div class="tabela-container bg-white border rounded shadow-sm w-100" style="min-width: 0;">
         <form id="form-extrato-lista" method="post">

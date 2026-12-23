@@ -5,6 +5,7 @@ colunas da chave, o campo da Produção que cada uma representa, e a coluna de v
 a linha de total da planilha (essa linha não entra).
 Formulários > "Extrato Consórcio Base": Importados -> Pendentes -> Pagos / Não Pagos. A separação é automática:
 chave encontrada nos Emitidos do Consórcio (Produção) = pago; não encontrada = não pago; duplicado fica em Pendentes."""
+import datetime
 import os
 import re
 import uuid
@@ -20,6 +21,7 @@ from django.db import transaction
 from django.db.models import Count, Sum
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
@@ -33,6 +35,7 @@ from .views_consorcio import (EXTENSOES, TAMANHO_MAX, _abas, _agrupamento, _ler,
 
 SITUACOES = dict(ExtratoConsorcio.SITUACOES)
 SLUGS = {'importados': 'IMPORTADOS', 'pendentes': 'PENDENTES', 'nao-pagos': 'NAO_PAGOS', 'pagos': 'PAGOS'}
+COM_ENVIO = ('NAO_PAGOS', 'PAGOS')     # cards que mostram (e filtram) a data em que saíram de Pendentes
 
 # Campos da Produção (Consórcio) com que uma coluna da chave pode ser comparada: nome -> (rótulo, caminho no banco)
 CAMPOS_PRODUCAO = {
@@ -99,6 +102,13 @@ def comparavel(campo, valor):
     if campo == 'cpf_cnpj':
         return documento_canonico(valor)
     return re.sub(r'[^A-Z0-9]', '', _texto_comparavel(str(valor or ''))).lstrip('0')
+
+
+def chave_comparavel(campo1, valor1, campo2, valor2):
+    """A chave usada para achar duplicados: o mesmo CPF/CNPJ ou Documento escrito de outro jeito (com máscara,
+    zeros na frente, traço) é a mesma linha, do mesmo modo que na comparação com a Produção."""
+    partes = [comparavel(c, v) or v if c in CAMPOS_PRODUCAO else v for c, v in ((campo1, valor1), (campo2, valor2))]
+    return montar_chave(*partes)
 
 
 def linha_de_total(linhas, col1, col2, col_valor):
@@ -176,21 +186,47 @@ def cruzar(registros):
     return achados
 
 
-def _tabela(registros):
+def _data_envio(registro):
+    return timezone.localtime(registro.enviado_em).strftime('%d/%m/%Y %H:%M') if registro.enviado_em else ''
+
+
+def _tabela(registros, com_envio=False):
     """(títulos, linhas) da planilha original, na mesma ordem, seguida das colunas do cruzamento.
-    Cada linha é (registro, [(valor, é_a_coluna_de_valores)])."""
+    Cada linha é (registro, [(valor, é_a_coluna_de_valores)]). Com `com_envio`, a 1ª coluna é a data do envio."""
     originais = list(dict.fromkeys(c for r in registros for c in r.dados))
     extras = [c for c in COLUNAS_CRUZAMENTO if any(c in r.cruzamento for r in registros)]
     # Se a planilha já tem uma coluna com o mesmo nome (ex.: "Cliente"), a do sistema ganha "(sistema)"
     usados = {c.strip().upper() for c in originais}
-    titulos = originais + [f'{c} (sistema)' if c.upper() in usados else c for c in extras]
+    titulos = (['Enviado em'] if com_envio else []) + originais + [f'{c} (sistema)' if c.upper() in usados else c for c in extras]
     linhas = []
     for r in registros:
-        celulas = [(r.valor, True) if c == r.coluna_valor and r.valor is not None else (r.dados.get(c, ''), False)
-                   for c in originais]
+        celulas = [(_data_envio(r), False)] if com_envio else []
+        celulas += [(r.valor, True) if c == r.coluna_valor and r.valor is not None else (r.dados.get(c, ''), False)
+                    for c in originais]
         celulas += [(r.cruzamento.get(c, ''), False) for c in extras]
         linhas.append((r, celulas))
     return titulos, linhas
+
+
+def _registros_do_card(request, situacao):
+    """Registros do card, já com o filtro "Enviado em" (?enviado=AAAA-MM-DD) nos cards Pagos / Não Pagos.
+    Devolve (registros, data escolhida, datas disponíveis)."""
+    registros = ExtratoConsorcio.objects.filter(situacao=situacao)
+    if situacao not in COM_ENVIO:
+        return registros, '', []
+    datas = sorted({timezone.localtime(d).date() for d in registros.exclude(enviado_em__isnull=True)
+                    .values_list('enviado_em', flat=True)}, reverse=True)
+    escolhida = request.GET.get('enviado', '')
+    if escolhida == 'sem-data':
+        registros = registros.filter(enviado_em__isnull=True)
+    elif escolhida:
+        try:
+            dia = datetime.date.fromisoformat(escolhida)
+        except ValueError:
+            escolhida = ''
+        else:
+            registros = registros.filter(enviado_em__date=dia)
+    return registros, escolhida, datas
 
 
 @login_required
@@ -199,12 +235,13 @@ def exportar(request, slug):
     situacao = SLUGS.get(slug)
     if _nivel(request.user, 'fin_form') < 2 or not situacao:
         return _negado(request)
-    registros = list(ExtratoConsorcio.objects.filter(situacao=situacao))
+    consulta, escolhida, _ = _registros_do_card(request, situacao)
+    registros = list(consulta)
     if not registros:
         messages.warning(request, 'Não há registos neste card para exportar.')
         return redirect('extrato_consorcio_lista', slug)
 
-    titulos, linhas = _tabela(registros)
+    titulos, linhas = _tabela(registros, com_envio=situacao in COM_ENVIO)
     livro = openpyxl.Workbook()
     aba = livro.active
     aba.title = SITUACOES[situacao]
@@ -237,7 +274,8 @@ def exportar(request, slug):
     aba.freeze_panes = 'A2'
 
     resposta = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    resposta['Content-Disposition'] = f'attachment; filename="extrato_consorcio_{slug}.xlsx"'
+    sufixo = f'_{escolhida}' if escolhida else ''
+    resposta['Content-Disposition'] = f'attachment; filename="extrato_consorcio_{slug}{sufixo}.xlsx"'
     livro.save(resposta)
     registrar_auditoria_backend(usuario=request.user, acao="Exportou",
                                 detalhe=f'Extrato Consórcio: {len(linhas)} registos de {SITUACOES[situacao]}')
@@ -356,7 +394,7 @@ def importar(request):
         valor = ler_valor(dados[col_valor])
         sem_valor += valor is None
         novos.append(ExtratoConsorcio(
-            chave=montar_chave(dados[col1], dados[col2]), coluna1=col1[:150], coluna2=col2[:150],
+            chave=chave_comparavel(campos[0], dados[col1], campos[1], dados[col2]), coluna1=col1[:150], coluna2=col2[:150],
             valor1=dados[col1][:200], valor2=dados[col2][:200], campo1=campos[0], campo2=campos[1],
             coluna_valor=col_valor[:150], valor=valor, dados=dados,
             arquivo=arquivo, usuario=request.user.username[:150]))
@@ -389,9 +427,11 @@ def _ids_duplicados(situacao):
     frente = {'IMPORTADOS': ['PENDENTES', 'NAO_PAGOS', 'PAGOS'], 'PENDENTES': ['NAO_PAGOS', 'PAGOS']}.get(situacao)
     if not frente:
         return set()
-    registros = list(ExtratoConsorcio.objects.filter(situacao=situacao).values_list('id', 'chave'))
+    # A chave é refeita aqui (e não lida do banco) para valer também nos registros importados antes da regra
+    campos = ('id', 'campo1', 'valor1', 'campo2', 'valor2')
+    registros = [(r[0], chave_comparavel(*r[1:])) for r in ExtratoConsorcio.objects.filter(situacao=situacao).values_list(*campos)]
     vezes = Counter(chave for _, chave in registros)
-    ja_existe = set(ExtratoConsorcio.objects.filter(situacao__in=frente).values_list('chave', flat=True))
+    ja_existe = {chave_comparavel(*r[1:]) for r in ExtratoConsorcio.objects.filter(situacao__in=frente).values_list(*campos)}
     return {id_ for id_, chave in registros if vezes[chave] > 1 or chave in ja_existe}
 
 
@@ -417,9 +457,13 @@ def _separar_pagos(situacao):
             alvo = tuple(comparavel(c, v) for c, v in pares)
             achou = bool(campos) and all(alvo) and alvo in na_producao[campos]
             (pagos if achou else nao_pagos).append(r.id)
+        agora = timezone.now()
         for ids, destino in ((pagos, 'PAGOS'), (nao_pagos, 'NAO_PAGOS')):
             for i in range(0, len(ids), 500):
-                ExtratoConsorcio.objects.filter(id__in=ids[i:i + 500]).update(situacao=destino)
+                lote = ExtratoConsorcio.objects.filter(id__in=ids[i:i + 500])
+                # A data do envio é a da primeira saída de Pendentes: "Conferir de novo" não troca
+                lote.filter(enviado_em__isnull=True).update(enviado_em=agora)
+                lote.update(situacao=destino)
     return len(pagos), len(nao_pagos), len(duplicados)
 
 
@@ -496,8 +540,11 @@ def lista(request, slug):
         voltar_ao_painel = _executar_acao(request, situacao, nivel)
         return redirect('extrato_consorcio_painel') if voltar_ao_painel else redirect('extrato_consorcio_lista', slug)
 
-    titulos, linhas = _tabela(list(ExtratoConsorcio.objects.filter(situacao=situacao)))
+    consulta, escolhida, datas = _registros_do_card(request, situacao)
+    titulos, linhas = _tabela(list(consulta), com_envio=situacao in COM_ENVIO)
     return render(request, 'core/financeiro/formularios/extrato_consorcio_lista.html', {
         'slug': slug, 'titulo': SITUACOES[situacao], 'titulos': titulos, 'linhas': linhas,
+        'com_envio': situacao in COM_ENVIO, 'datas_envio': datas, 'enviado': escolhida,
+        'total_filtrado': sum((r.valor for r, _ in linhas if r.valor is not None), Decimal(0)),
         'ids_duplicados': _ids_duplicados(situacao), 'pode_editar': nivel >= 2, 'pode_excluir': nivel >= 3,
     })

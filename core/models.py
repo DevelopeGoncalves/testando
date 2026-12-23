@@ -1473,6 +1473,8 @@ class ExtratoConsorcio(models.Model):
     arquivo = models.CharField('Arquivo', max_length=255, blank=True)
     usuario = models.CharField('Importado por', max_length=150, blank=True)
     importado_em = models.DateTimeField('Importado em', auto_now_add=True)
+    # Quando saiu de Pendentes para Pagos / Não Pagos (fica a primeira data, mesmo se depois for conferido de novo)
+    enviado_em = models.DateTimeField('Enviado em', null=True, blank=True, db_index=True)
 
     class Meta:
         ordering = ['id']
