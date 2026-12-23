@@ -104,7 +104,7 @@
             .then(function (r) { return r.json(); }).then(function (d) { if (d.ok) { avisoElegante(d.qtd + ' CNPJ(s) voltaram para a fila.', 'Reprocessar'); atualizar(); } });
     }
     function transferir(lote) {
-        confirmarElegante('Enviar os dados consultados deste lote para o cadastro de Clientes? CNPJ novo vira cliente (Pessoa Jurídica); quem já é cliente é atualizado com a razão social, a situação e o endereço da Receita, sem duplicar. Celular, telefone e e-mail não mudam.', function () {
+        confirmarElegante('Enviar os dados consultados deste lote para o cadastro de Clientes? CNPJ novo vira cliente (Pessoa Jurídica); quem já é cliente é atualizado com a razão social, a situação e o endereço da Receita, sem duplicar. Celular, telefone e e-mail não mudam. Os enviados saem da Consulta CNPJ.', function () {
             var f = new FormData(); f.append('lote', lote);
             fetch("{% url 'consulta_cnpj_transferir' %}", { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' }, body: f })
                 .then(function (r) { return r.json(); }).then(function (d) {
@@ -122,13 +122,13 @@
             est.textContent = d.na_fila > 0 ? d.na_fila + ' na fila - consultando...' : 'Tudo processado';
             var h = '';
             d.lotes.forEach(function (l) {
-                var feitos = l.ok + l.nao_encontrado + l.erro, pct = l.enfileirados ? Math.round(feitos * 100 / l.enfileirados) : 100;
+                var pct = l.enfileirados ? Math.max(0, Math.round((l.enfileirados - l.na_fila) * 100 / l.enfileirados)) : 100;
                 h += '<div class="border rounded p-2 mb-2"><div class="d-flex justify-content-between small"><strong>' + esc(l.arquivo || 'Planilha') + '</strong><span class="text-muted">' + l.quando + '</span></div>' +
                      '<div class="progress my-1" style="height:14px;"><div class="progress-bar bg-success" style="width:' + pct + '%">' + pct + '%</div></div>' +
-                     '<div class="small text-muted">' + l.ok + ' consultados · ' + l.nao_encontrado + ' não encontrados · ' + l.erro + ' com erro · ' + l.na_fila + ' na fila · ' +
+                     '<div class="small text-muted">' + l.a_transferir + ' prontos para enviar · ' + l.nao_encontrado + ' não encontrados · ' + l.erro + ' com erro · ' + l.na_fila + ' na fila · ' +
                      l.ja_existentes + ' já estavam na base · ' + l.repetidos + ' repetidos · ' + l.invalidos + ' vazios/inválidos (de ' + l.total_linhas + ' linhas)</div>' +
                      {% if pode_processar %}'<div class="mt-2 d-flex align-items-center gap-2 flex-wrap"><button class="btn btn-sm btn-primary" ' + (l.na_fila > 0 || !l.a_transferir ? 'disabled' : '') + ' onclick="transferir(' + l.id + ')"><i class="fas fa-share-square"></i> Enviar para Clientes (' + l.a_transferir + ')</button>' +
-                     '<span class="small text-muted">' + (l.na_fila > 0 ? 'Disponível quando a consulta terminar.' : (l.transferidos ? l.transferidos + ' já enviados para Clientes.' : '')) + '</span></div>' + {% else %}'' + {% endif %}'</div>';
+                     '<span class="small text-muted">' + (l.na_fila > 0 ? 'Disponível quando a consulta terminar.' : (l.transferidos ? l.transferidos + ' já enviados para Clientes (ou excluídos).' : '')) + '</span></div>' + {% else %}'' + {% endif %}'</div>';
             });
             document.getElementById('listaLotes').innerHTML = h || '<div class="text-muted small">Nenhuma planilha importada ainda.</div>';
             if (d.na_fila > 0) setTimeout(atualizar, 5000);

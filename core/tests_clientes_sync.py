@@ -2,12 +2,15 @@
 #   python manage.py test core.tests_clientes_sync
 
 from io import StringIO
+from unittest.mock import patch
 
 from django.core.management import call_command
 from django.test import TestCase
 
 from .clientes_sync import atualizar_cliente_da_receita, levar_registro_para_clientes, sincronizar_cliente
+from .consulta_cnpj_fila import processar_um
 from .models import Agrupamento, Cliente, ConsultaCnpj, RegistroProducao, TipoPessoa
+from .views_consulta_cnpj import transferir_para_clientes
 
 
 class SincronizacaoClienteTests(TestCase):
@@ -124,6 +127,26 @@ class SincronizacaoClienteTests(TestCase):
         self.assertEqual((cliente.email, cliente.celular), ('maria@antigo.com', '27999990000'))
         self.assertEqual(atualizar_cliente_da_receita(consulta), 'sem_mudanca')
         self.assertEqual(Cliente.objects.count(), 1)
+
+    def test_enviado_para_clientes_sai_da_consulta_cnpj(self):
+        novo = ConsultaCnpj.objects.create(cnpj='11222333000181', razao_social='EMPRESA A', status='OK')
+        ConsultaCnpj.objects.create(cnpj='19131243000197', status='NAO_ENCONTRADO')
+        total = transferir_para_clientes(ConsultaCnpj.objects.all())
+        self.assertEqual((total['criados'], total['erros']), (1, 0))
+        self.assertEqual(Cliente.objects.get().nome, 'EMPRESA A')
+        # só o enviado sai; o não encontrado continua para a pessoa ver
+        self.assertEqual(list(ConsultaCnpj.objects.values_list('cnpj', flat=True)), ['19131243000197'])
+        self.assertFalse(ConsultaCnpj.objects.filter(id=novo.id).exists())
+
+    def test_fila_atualiza_cliente_existente_e_tira_da_consulta(self):
+        cliente = self._importar(cpf_cnpj='11222333000181', nome='NOME VELHO')
+        ja_cliente = ConsultaCnpj.objects.create(cnpj='11222333000181')
+        nao_cliente = ConsultaCnpj.objects.create(cnpj='19131243000197')
+        with patch('core.consulta_cnpj_fila.consultar_dados_base', side_effect=lambda c: {'razao_social': 'DA RECEITA'}):
+            self.assertEqual([processar_um(ja_cliente), processar_um(nao_cliente)], ['ok', 'ok'])
+        cliente.refresh_from_db()
+        self.assertEqual(cliente.nome, 'DA RECEITA')
+        self.assertEqual(list(ConsultaCnpj.objects.values_list('cnpj', 'status')), [('19131243000197', 'OK')])
 
     def test_consorcio_so_toca_clientes_depois_de_emitido(self):
         ag = Agrupamento.objects.create(agrupamento='Consórcio')

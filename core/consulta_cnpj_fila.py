@@ -13,7 +13,7 @@ import time
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import close_old_connections, connection
+from django.db import close_old_connections, connection, transaction
 from django.utils import timezone
 
 from .consulta_cnpj import (ConsultaCnpjErro, ConsultaCnpjLimite, ConsultaCnpjNaoEncontrado,
@@ -97,12 +97,12 @@ def processar_um(item):
     item.consultado_em = timezone.now()
     item.save()
     if item.status == ConsultaCnpj.OK:
-        # Quem já está no card Clientes é atualizado na hora com os dados da Receita. Quem ainda não é
-        # cliente continua esperando o botão "Enviar para Clientes".
+        # Quem já está no card Clientes é atualizado na hora com os dados da Receita e sai da Consulta CNPJ
+        # (a base é Clientes). Quem ainda não é cliente continua esperando o botão "Enviar para Clientes".
         try:
-            if atualizar_cliente_da_receita(item, criar=False):
-                item.transferido_em = timezone.now()
-                item.save(update_fields=['transferido_em'])
+            with transaction.atomic():
+                if atualizar_cliente_da_receita(item, criar=False):
+                    item.delete()
         except Exception:
             logger.exception('Não foi possível atualizar o cliente do CNPJ %s', item.cnpj)
     return 'ok'
@@ -128,7 +128,9 @@ def enfileirar(cnpjs, arquivo, usuario=None):
     reconsultar = []
     for c in existentes.values():
         if c.status == ConsultaCnpj.OK and c.consultado_em and c.consultado_em > recente:
-            atualizar_cliente_da_receita(c, criar=False)     # dado ainda fresco: usa o que já temos
+            with transaction.atomic():
+                if atualizar_cliente_da_receita(c, criar=False):     # dado ainda fresco: usa o que já temos
+                    c.delete()
         elif c.status not in (ConsultaCnpj.PENDENTE, ConsultaCnpj.PROCESSANDO):
             reconsultar.append(c.id)
     for i in range(0, len(reconsultar), 900):

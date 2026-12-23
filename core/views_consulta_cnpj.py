@@ -11,7 +11,6 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
-from django.utils import timezone
 from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
@@ -19,7 +18,7 @@ from validate_docbr import CNPJ
 
 from . import consulta_cnpj_fila
 from .clientes_sync import atualizar_cliente_da_receita
-from .models import ConsultaCnpj, LoteConsultaCnpj
+from .models import Cliente, ConsultaCnpj, LoteConsultaCnpj
 
 EXTENSOES = ('.xlsx', '.xls', '.csv')
 TAMANHO_MAX = 60 * 1024 * 1024
@@ -42,6 +41,12 @@ def _pasta_temp():
 
 
 # ---------------------------------------------------------------- Base > Formulários
+def ja_enviados():
+    """Consultas enviadas para Clientes antes de elas passarem a sair sozinhas da tela (e que continuam lá)."""
+    return ConsultaCnpj.objects.filter(status=ConsultaCnpj.OK, transferido_em__isnull=False,
+                                       cnpj__in=Cliente.objects.filter(cpf_cnpj__isnull=False).values('cpf_cnpj'))
+
+
 @login_required
 def lista_consulta_cnpj(request):
     nivel = _nivel(request.user, 'base_form_consulta_cnpj')
@@ -58,6 +63,9 @@ def lista_consulta_cnpj(request):
             qtd = ConsultaCnpj.objects.filter(status=ConsultaCnpj.OK).filter(Q(logradouro='') | Q(numero='') | Q(codigo_municipio_ibge='')).update(status=ConsultaCnpj.PENDENTE, tentativas=0)
             consulta_cnpj_fila.garantir_worker()
             messages.success(request, f'{qtd} CNPJ(s) com endereço incompleto voltaram para a fila para nova consulta.')
+        elif acao == 'limpar_enviados' and nivel >= 2:
+            qtd = ja_enviados().delete()[0]
+            messages.success(request, f'{qtd} CNPJ(s) que já estão em Clientes saíram da Consulta CNPJ.')
         elif acao == 'excluir' and nivel >= 3:
             ids = request.POST.getlist('ids_excluir')
             if ids:
@@ -70,6 +78,7 @@ def lista_consulta_cnpj(request):
         'itens': ConsultaCnpj.objects.all().order_by('-id'),
         'nivel': nivel,
         'a_transferir': ConsultaCnpj.objects.filter(status=ConsultaCnpj.OK, transferido_em__isnull=True).count(),
+        'qtd_ja_enviados': ja_enviados().count() if nivel >= 2 else 0,
         'pode_transferir': nivel >= 2 and _nivel(request.user, 'base_form_clientes') >= 2,
         'resumo': {k: resumo.get(k, 0) for k, _ in ConsultaCnpj.STATUS_CHOICES},
         'status_nomes': dict(ConsultaCnpj.STATUS_CHOICES),
@@ -246,7 +255,8 @@ def consulta_cnpj_progresso(request):
             'ok': por.get('OK', 0), 'nao_encontrado': por.get('NAO_ENCONTRADO', 0), 'erro': por.get('ERRO', 0),
             'na_fila': por.get('PENDENTE', 0) + por.get('PROCESSANDO', 0),
             'a_transferir': lote.cnpjs.filter(status=ConsultaCnpj.OK, transferido_em__isnull=True).count(),
-            'transferidos': lote.cnpjs.filter(transferido_em__isnull=False).count(),
+            # Os enviados para Clientes saem da consulta: é o que falta do lote (mais os antigos ainda não limpos)
+            'transferidos': max(0, lote.enfileirados - sum(por.values())) + lote.cnpjs.filter(transferido_em__isnull=False).count(),
         })
     return JsonResponse({'ok': True, 'lotes': lotes, 'na_fila': geral.get('PENDENTE', 0) + geral.get('PROCESSANDO', 0),
                          'erros': geral.get('ERRO', 0), 'trabalhador_ativo': consulta_cnpj_fila.worker_ativo()})
@@ -265,18 +275,19 @@ def consulta_cnpj_reprocessar(request):
 # ---------------------------------------------------------------- Enviar para o card Clientes
 def transferir_para_clientes(consultas):
     """Leva os dados consultados para o cadastro de Clientes (regras em `atualizar_cliente_da_receita`:
-    CNPJ novo vira cliente; quem já é cliente é atualizado com a Receita, sem duplicar)."""
+    CNPJ novo vira cliente; quem já é cliente é atualizado com a Receita, sem duplicar).
+    O que foi enviado sai da Consulta CNPJ: ela serve só para consultar, a base é Clientes."""
     total = {'criados': 0, 'atualizados': 0, 'sem_mudanca': 0, 'erros': 0}
     chave = {'criado': 'criados', 'atualizado': 'atualizados', 'sem_mudanca': 'sem_mudanca'}
-    for c in consultas.iterator(chunk_size=500):
-        try:
-            with transaction.atomic():
-                resultado = atualizar_cliente_da_receita(c)
-                c.transferido_em = timezone.now()
-                c.save(update_fields=['transferido_em'])
-            total[chave[resultado]] += 1
-        except IntegrityError:
-            total['erros'] += 1
+    for ids in _em_lotes(list(consultas.values_list('id', flat=True)), 500):
+        for c in ConsultaCnpj.objects.filter(id__in=ids, status=ConsultaCnpj.OK).order_by('id'):
+            try:
+                with transaction.atomic():
+                    resultado = atualizar_cliente_da_receita(c)
+                    c.delete()
+                total[chave[resultado]] += 1
+            except IntegrityError:
+                total['erros'] += 1
     return total
 
 
