@@ -17,7 +17,7 @@ from django.views.decorators.http import require_POST
 from validate_docbr import CNPJ
 
 from . import consulta_cnpj_fila
-from .clientes_sync import atualizar_cliente_da_receita
+from .clientes_sync import atualizar_cliente_da_receita, completar_codigo_ibge
 from .models import Cliente, ConsultaCnpj, LoteConsultaCnpj
 
 EXTENSOES = ('.xlsx', '.xls', '.csv')
@@ -64,7 +64,10 @@ def lista_consulta_cnpj(request):
             consulta_cnpj_fila.garantir_worker()
             messages.success(request, f'{qtd} CNPJ(s) com endereço incompleto voltaram para a fila para nova consulta.')
         elif acao == 'limpar_enviados' and nivel >= 2:
-            qtd = ja_enviados().delete()[0]
+            with transaction.atomic():
+                for c in ja_enviados().exclude(codigo_municipio_ibge=''):
+                    completar_codigo_ibge(c)      # vai para Clientes antes de sair daqui
+                qtd = ja_enviados().delete()[0]
             messages.success(request, f'{qtd} CNPJ(s) que já estão em Clientes saíram da Consulta CNPJ.')
         elif acao == 'excluir' and nivel >= 3:
             ids = request.POST.getlist('ids_excluir')

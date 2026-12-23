@@ -65,6 +65,7 @@
                             <th class="text-center">CEP</th>
                             <th class="text-start">Cidade</th>
                             <th class="text-center">UF</th>
+                            <th class="text-center">Cód. município (IBGE)</th>
                             <th class="text-center">Situação</th>
                             <th class="text-center">Celular</th>
                             <th class="text-start">Email</th>
@@ -73,7 +74,7 @@
                     <tbody>
                         {# Linha enxuta de propósito: são milhares. Os dados do pop-up vêm do servidor em editarCliente(). #}
                         {% for c in clientes %}<tr{% if pode_editar_cliente %} class="tr-clickable" ondblclick="editarCliente(this)"{% endif %} data-id="{{ c.id }}">
-<td class="text-center" onclick="event.stopPropagation()"><input type="checkbox" name="ids_excluir" value="{{ c.id }}" class="chk-delete chk-row"></td><td class="text-center">{{ c.documento_formatado|default:'-' }}</td><td class="text-start">{{ c.nome }}</td><td class="text-start">{{ c.logradouro|default:'-' }}</td><td class="text-center">{{ c.numero|default:'-' }}</td><td class="text-start">{{ c.complemento|default:'-' }}</td><td class="text-start">{{ c.bairro|default:'-' }}</td><td class="text-center">{{ c.cep|default:'-' }}</td><td class="text-start">{{ c.cidade|default:'-' }}</td><td class="text-center">{{ c.uf|default:'-' }}</td><td class="text-center">{{ c.situacao_cadastral|default:'-' }}</td><td class="text-center">{{ c.celular|default:'-' }}</td><td class="text-start">{{ c.email|default:'-' }}</td></tr>
+<td class="text-center" onclick="event.stopPropagation()"><input type="checkbox" name="ids_excluir" value="{{ c.id }}" class="chk-delete chk-row"></td><td class="text-center">{{ c.documento_formatado|default:'-' }}</td><td class="text-start">{{ c.nome }}</td><td class="text-start">{{ c.logradouro|default:'-' }}</td><td class="text-center">{{ c.numero|default:'-' }}</td><td class="text-start">{{ c.complemento|default:'-' }}</td><td class="text-start">{{ c.bairro|default:'-' }}</td><td class="text-center">{{ c.cep|default:'-' }}</td><td class="text-start">{{ c.cidade|default:'-' }}</td><td class="text-center">{{ c.uf|default:'-' }}</td><td class="text-center">{{ c.codigo_municipio_ibge|default:'-' }}</td><td class="text-center">{{ c.situacao_cadastral|default:'-' }}</td><td class="text-center">{{ c.celular|default:'-' }}</td><td class="text-start">{{ c.email|default:'-' }}</td></tr>
 {% endfor %}
                     </tbody>
                 </table>
@@ -131,7 +132,7 @@
                             <div class="card cli-bloco cli-so-tipo"><div class="card-body">
                                 <h6 class="cli-titulo"><i class="fas fa-map-marker-alt"></i> Endereço</h6>
                                 <div class="row g-2">
-                                    <div class="col-md-2"><label class="form-label small mb-1" for="id_cep">{{ form_cliente.cep.label }}</label>{{ form_cliente.cep }}</div><div class="col-md-5"><label class="form-label small mb-1" for="id_logradouro">{{ form_cliente.logradouro.label }}</label>{{ form_cliente.logradouro }}</div><div class="col-md-1"><label class="form-label small mb-1" for="id_numero">{{ form_cliente.numero.label }}</label>{{ form_cliente.numero }}</div><div class="col-md-2"><label class="form-label small mb-1" for="id_complemento">{{ form_cliente.complemento.label }}</label>{{ form_cliente.complemento }}</div><div class="col-md-2"><label class="form-label small mb-1" for="id_bairro">{{ form_cliente.bairro.label }}</label>{{ form_cliente.bairro }}</div><div class="col-md-4"><label class="form-label small mb-1" for="id_cidade">{{ form_cliente.cidade.label }}</label>{{ form_cliente.cidade }}</div><div class="col-md-2"><label class="form-label small mb-1" for="id_uf">{{ form_cliente.uf.label }}</label>{{ form_cliente.uf }}</div>
+                                    <div class="col-md-2"><label class="form-label small mb-1" for="id_cep">{{ form_cliente.cep.label }}</label>{{ form_cliente.cep }}</div><div class="col-md-5"><label class="form-label small mb-1" for="id_logradouro">{{ form_cliente.logradouro.label }}</label>{{ form_cliente.logradouro }}</div><div class="col-md-1"><label class="form-label small mb-1" for="id_numero">{{ form_cliente.numero.label }}</label>{{ form_cliente.numero }}</div><div class="col-md-2"><label class="form-label small mb-1" for="id_complemento">{{ form_cliente.complemento.label }}</label>{{ form_cliente.complemento }}</div><div class="col-md-2"><label class="form-label small mb-1" for="id_bairro">{{ form_cliente.bairro.label }}</label>{{ form_cliente.bairro }}</div><div class="col-md-4"><label class="form-label small mb-1" for="id_cidade">{{ form_cliente.cidade.label }}</label>{{ form_cliente.cidade }}</div><div class="col-md-2"><label class="form-label small mb-1" for="id_uf">{{ form_cliente.uf.label }}</label>{{ form_cliente.uf }}</div><div class="col-md-3"><label class="form-label small mb-1" for="id_codigo_municipio_ibge">{{ form_cliente.codigo_municipio_ibge.label }}</label>{{ form_cliente.codigo_municipio_ibge }}</div>
                                 </div>
                             </div></div>
 
@@ -291,7 +292,7 @@
         var status = document.getElementById('cli-status-doc');
         var ultimo = '';
         var CAMPOS_PREENCHER = ['nome', 'nome_fantasia', 'data_abertura', 'porte', 'atividade', 'cep', 'logradouro', 'numero',
-                                'complemento', 'bairro', 'cidade', 'uf', 'telefone', 'email', 'responsavel_nome', 'responsavel_cargo'];
+                                'complemento', 'bairro', 'cidade', 'uf', 'codigo_municipio_ibge', 'telefone', 'email', 'responsavel_nome', 'responsavel_cargo'];
         function msg(texto, classe) { status.className = 'small mt-1 ' + (classe || 'text-muted'); status.textContent = texto || ''; }
 
         function consultar() {

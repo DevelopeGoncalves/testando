@@ -347,7 +347,7 @@ class ClienteForm(BootstrapMixin, forms.ModelForm):
             'data_nascimento', 'sexo', 'estado_civil', 'nome_mae', 'rg', 'orgao_emissor', 'profissao',
             'nome_fantasia', 'data_abertura', 'inscricao_estadual', 'inscricao_municipal', 'atividade',
             'porte', 'site', 'responsavel_nome', 'responsavel_cpf', 'responsavel_cargo',
-            'cep', 'logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf',
+            'cep', 'logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf', 'codigo_municipio_ibge',
             'celular', 
             'telefone', 
             'email', 
@@ -358,7 +358,14 @@ class ClienteForm(BootstrapMixin, forms.ModelForm):
             'data_nascimento': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
             'data_abertura': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
             'cep': forms.TextInput(attrs={'placeholder': '00000-000'}),
+            'codigo_municipio_ibge': forms.TextInput(attrs={'placeholder': '7 números', 'inputmode': 'numeric'}),
         }
+
+    def clean_codigo_municipio_ibge(self):
+        codigo = (self.cleaned_data.get('codigo_municipio_ibge') or '').strip()
+        if codigo and not (len(codigo) == 7 and codigo.isdecimal()):
+            raise forms.ValidationError('O Cód. município (IBGE) tem 7 números (ex.: 3205309).')
+        return codigo
 
     def clean(self):
         dados = super().clean()

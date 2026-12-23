@@ -7,7 +7,7 @@ from unittest.mock import patch
 from django.core.management import call_command
 from django.test import TestCase
 
-from .clientes_sync import atualizar_cliente_da_receita, levar_registro_para_clientes, sincronizar_cliente
+from .clientes_sync import atualizar_cliente_da_receita, completar_codigo_ibge, levar_registro_para_clientes, sincronizar_cliente
 from .consulta_cnpj_fila import processar_um
 from .models import Agrupamento, Cliente, ConsultaCnpj, RegistroProducao, TipoPessoa
 from .views_consulta_cnpj import transferir_para_clientes
@@ -137,6 +137,34 @@ class SincronizacaoClienteTests(TestCase):
         # só o enviado sai; o não encontrado continua para a pessoa ver
         self.assertEqual(list(ConsultaCnpj.objects.values_list('cnpj', flat=True)), ['19131243000197'])
         self.assertFalse(ConsultaCnpj.objects.filter(id=novo.id).exists())
+
+    def test_codigo_ibge_vai_para_o_cliente_e_acompanha_a_cidade(self):
+        cliente = self._importar(cpf_cnpj='11222333000181', endereco={'cidade': 'Vitória', 'uf': 'ES'})
+        consulta = ConsultaCnpj(cnpj='11222333000181', cidade='VITORIA', uf='ES', codigo_municipio_ibge='3205309')
+        completar_codigo_ibge(consulta)
+        cliente.refresh_from_db()
+        self.assertEqual(cliente.codigo_municipio_ibge, '3205309')
+        # endereço oficial em outra cidade: vem o código dela
+        for campo, valor in {'cep': '29100-000', 'logradouro': 'RUA', 'numero': '1', 'cidade': 'VILA VELHA',
+                             'codigo_municipio_ibge': '3205200'}.items():
+            setattr(consulta, campo, valor)
+        atualizar_cliente_da_receita(consulta)
+        cliente.refresh_from_db()
+        self.assertEqual((cliente.cidade, cliente.codigo_municipio_ibge), ('VILA VELHA', '3205200'))
+        # endereço incompleto de outra cidade não troca a cidade nem o código
+        consulta.numero, consulta.cidade, consulta.codigo_municipio_ibge = '', 'SERRA', '3205002'
+        atualizar_cliente_da_receita(consulta)
+        cliente.refresh_from_db()
+        self.assertEqual((cliente.cidade, cliente.codigo_municipio_ibge), ('VILA VELHA', '3205200'))
+        # CPF que muda de cidade pela planilha (sem código): o código antigo não vale mais
+        pessoa = self._importar(cpf_cnpj='11144477735', endereco={'cidade': 'Vitória', 'uf': 'ES'})
+        Cliente.objects.filter(id=pessoa.id).update(codigo_municipio_ibge='3205309')
+        self._importar(cpf_cnpj='11144477735', endereco={'cidade': 'VITORIA', 'uf': 'ES'})
+        pessoa.refresh_from_db()
+        self.assertEqual(pessoa.codigo_municipio_ibge, '3205309')
+        self._importar(cpf_cnpj='11144477735', endereco={'cidade': 'Serra', 'uf': 'ES'})
+        pessoa.refresh_from_db()
+        self.assertEqual(pessoa.codigo_municipio_ibge, '')
 
     def test_fila_atualiza_cliente_existente_e_tira_da_consulta(self):
         cliente = self._importar(cpf_cnpj='11222333000181', nome='NOME VELHO')

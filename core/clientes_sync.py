@@ -113,6 +113,11 @@ CAMPOS_ENDERECO = (('cep', 9), ('logradouro', 100), ('numero', 10), ('complement
                    ('bairro', 60), ('cidade', 60), ('uf', 2))
 
 
+def _cidade(cidade, uf):
+    """Cidade e UF na forma de comparar ("Vitória"/"VITORIA")."""
+    return ' '.join(_sem_acento(cidade or '').upper().split()), (uf or '').upper()
+
+
 def _aplicar_endereco(cliente, endereco, so_vazios=False):
     """Atualiza o endereco do cliente e devolve os campos que mudaram. Campo vazio nao apaga o que ja
     existe, a nao ser quando a pessoa mudou de endereco (outro CEP e outra rua): ai o numero e o
@@ -120,6 +125,7 @@ def _aplicar_endereco(cliente, endereco, so_vazios=False):
     novo = {campo: cortar(endereco.get(campo), limite) for campo, limite in CAMPOS_ENDERECO}
     mudou = (not so_vazios and novo['cep'] and novo['logradouro'] and cliente.cep
              and somente_digitos(novo['cep']) != somente_digitos(cliente.cep))
+    cidade_antes = _cidade(cliente.cidade, cliente.uf)
     alterados = []
     for campo, valor in novo.items():
         atual = getattr(cliente, campo) or ''
@@ -127,7 +133,25 @@ def _aplicar_endereco(cliente, endereco, so_vazios=False):
             continue
         setattr(cliente, campo, valor)
         alterados.append(campo)
+
+    # O código IBGE é da cidade: só entra se for da cidade que ficou no cadastro, e o antigo sai se ela mudou
+    cidade = _cidade(cliente.cidade, cliente.uf)
+    codigo = cortar(endereco.get('codigo_municipio_ibge'), 7)
+    if not codigo or _cidade(novo['cidade'], novo['uf']) != cidade:
+        codigo = cliente.codigo_municipio_ibge if cidade == cidade_antes or not cidade_antes[0] else ''
+    if codigo != cliente.codigo_municipio_ibge:
+        cliente.codigo_municipio_ibge = codigo
+        alterados.append('codigo_municipio_ibge')
     return alterados
+
+
+def completar_codigo_ibge(consulta):
+    """Só o código IBGE de uma consulta já enviada antes: preenche o cliente que está sem, se a cidade for a mesma."""
+    cliente = buscar_cliente(consulta.cnpj, 'Pessoa Jurídica')
+    if (cliente and consulta.codigo_municipio_ibge and not cliente.codigo_municipio_ibge
+            and _cidade(consulta.cidade, consulta.uf) == _cidade(cliente.cidade, cliente.uf)):
+        cliente.codigo_municipio_ibge = consulta.codigo_municipio_ibge
+        cliente.save(update_fields=['codigo_municipio_ibge'])
 
 
 def tipo_pessoa_cliente(cpf_cnpj_digitos, tipo_pessoa_texto=''):
@@ -228,6 +252,7 @@ def atualizar_cliente_da_receita(consulta, criar=True):
     que a Receita nao informou nao apaga nada. Devolve 'criado', 'atualizado', 'sem_mudanca' ou None
     (nao e cliente e `criar` e False)."""
     endereco = {campo: getattr(consulta, campo) for campo, _ in CAMPOS_ENDERECO}
+    endereco['codigo_municipio_ibge'] = consulta.codigo_municipio_ibge
     # Rua deduzida so pelo CEP (sem numero) nao e o endereco oficial: so preenche o que esta vazio
     completo = bool(consulta.logradouro and consulta.numero)
     oficiais = {

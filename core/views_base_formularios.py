@@ -427,7 +427,7 @@ def lista_clientes(request):
         return JsonResponse(dados)
 
     items = Cliente.objects.only('cpf_cnpj', 'nome', 'logradouro', 'numero', 'complemento', 'bairro', 'cep', 'cidade',
-                                 'uf', 'situacao_cadastral', 'celular', 'email').order_by('nome')
+                                 'uf', 'codigo_municipio_ibge', 'situacao_cadastral', 'celular', 'email').order_by('nome')
     return render(request, 'core/base/formularios/clientes.html', {
         'clientes': items, 'form_cliente': form, 'pode_editar_cliente': pode_editar})
 

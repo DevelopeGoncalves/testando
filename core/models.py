@@ -150,6 +150,7 @@ class Cliente(models.Model):
     bairro = models.CharField("Bairro", max_length=60, blank=True, default='')
     cidade = models.CharField("Cidade", max_length=60, blank=True, default='')
     uf = models.CharField("UF", max_length=2, choices=UF_CHOICES, blank=True, default='')
+    codigo_municipio_ibge = models.CharField("Cód. município (IBGE)", max_length=7, blank=True, default='')
     # Vem da Consulta CNPJ (Receita); não é digitado na ficha
     situacao_cadastral = models.CharField("Situação cadastral", max_length=40, blank=True, default='')
 

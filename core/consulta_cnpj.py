@@ -167,6 +167,7 @@ def mapear_dados(dados):
         'bairro': _texto(dados.get('bairro'), 60),
         'cidade': _texto(dados.get('municipio'), 60),
         'uf': _texto(dados.get('uf'), 2).upper(),
+        'codigo_municipio_ibge': _codigo(dados.get('codigo_municipio_ibge'), 7),
         'telefone': telefone,
         'email': _texto(dados.get('email'), 80).lower(),
         'responsavel_nome': _texto(resp.get('nome_socio'), 60),
