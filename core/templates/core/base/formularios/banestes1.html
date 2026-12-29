@@ -1,0 +1,378 @@
+{% extends 'core/layout.html' %}
+{% load formatos %}
+
+{% block title %}Banestes 1{% endblock %}
+
+{% block breadcrumb %}
+    <span style="font-size: 1rem; font-weight: normal;">
+        <a href="{% url 'home' %}" class="text-primary text-decoration-none">Base</a>
+        <span class="text-primary text-decoration-none">/</span>
+        <a href="{% url 'base_formularios' %}" class="text-primary text-decoration-none">Formulários</a>
+        <span class="text-primary text-decoration-none">/</span>
+        <span class="text-primary text-decoration-none">Banestes 1</span>
+    </span>
+{% endblock %}
+
+{% block content %}
+<style>
+    #tabela-banestes1 td { white-space: nowrap; }
+    #tabela-banestes1 th:nth-child(5) { min-width: 260px; }
+    #filtro-documento .btn.active { background-color: var(--brand-blue-card) !important; color: #fff !important; }
+</style>
+<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+    <h4 class="m-0"><i class="fas fa-university"></i> Banestes 1</h4>
+    <div>
+        <div class="btn-group me-1" id="filtro-documento" role="group" aria-label="Filtrar CPF ou CNPJ">
+            <button type="button" class="btn btn-outline-primary" data-tipo="" onclick="filtrarDocumento('')">Todos</button>
+            <button type="button" class="btn btn-outline-primary" data-tipo="Física" onclick="filtrarDocumento('Física')">CPF</button>
+            <button type="button" class="btn btn-outline-primary" data-tipo="Jurídica" onclick="filtrarDocumento('Jurídica')">CNPJ</button>
+        </div>
+        <button id="btn-limpar-filtros" class="btn btn-outline-primary me-1" onclick="limparFiltros()" style="display:none;"><i class="fas fa-filter"></i> Limpar Filtros</button>
+        <button class="btn btn-outline-secondary me-1" onclick="abrirAndamento()"><i class="fas fa-tasks"></i> Andamento</button>
+        {% if pode_editar %}
+        <button class="btn btn-success me-1" data-bs-toggle="modal" data-bs-target="#modalImportar"><i class="fas fa-file-import"></i> Anexar arquivo</button>
+        {% endif %}
+        {% if pode_transferir %}
+        <button class="btn btn-primary" id="btn-transferir" onclick="transferir()" disabled
+            title="Marque linhas para enviar só elas. Sem nada marcado, envia todos os do filtro que estão &quot;A transferir&quot;."><i class="fas fa-share-square"></i> <span id="rotulo-transferir">Transferir para Clientes ({{ a_transferir|milhar }})</span></button>
+        {% endif %}
+    </div>
+</div>
+
+<div class="mb-2 small text-muted">
+    <span class="badge bg-primary">{{ total|milhar }} clientes na base</span>
+    {% for nome, qtd in por_envio %}{% if qtd %}<span class="badge bg-secondary">{{ nome }}: {{ qtd|milhar }}</span>
+    {% endif %}{% endfor %}
+</div>
+
+<div class="alert alert-info py-2 mb-2 small" id="faixa-andamento" style="display:none;">
+    <div class="d-flex justify-content-between"><span id="faixa-texto"></span><a href="#" onclick="abrirAndamento(); return false;">Ver detalhes</a></div>
+    <div class="progress mt-1" style="height:12px;"><div class="progress-bar bg-success" id="faixa-barra" style="width:0"></div></div>
+</div>
+
+<div class="tabela-container">
+    <div class="tabela-loading text-center text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span> Carregando...</div>
+    <table class="table table-striped table-hover mb-0 tabela-grande" id="tabela-banestes1" style="width:100%; font-size: 0.9rem;">
+        <thead class="table-light">
+            <tr>
+                {# Mesma ordem de COLUNAS em core/banestes1.py #}
+                <th width="2%" class="text-center">{% if pode_transferir %}<input type="checkbox" id="marcar-todos" class="chk-delete" aria-label="Marcar a página">{% endif %}</th>
+                <th class="text-center">Cód. GCB</th>
+                <th class="text-center">CPF/CNPJ</th>
+                <th class="text-center">Tipo</th>
+                <th class="text-start">Nome / Razão social</th>
+                <th class="text-center">Celular</th>
+                <th class="text-center">Telefone</th>
+                <th class="text-start">Email</th>
+                <th class="text-start">Cidade</th>
+                <th class="text-center">UF</th>
+                <th class="text-center">Classificação</th>
+                <th class="text-center">Status no banco</th>
+                <th class="text-center">Última manutenção</th>
+                <th class="text-center">Última importação</th>
+                <th class="text-center">Envio para Clientes</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+</div>
+
+{% if pode_editar %}
+<div class="modal fade" id="modalImportar" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title fw-bold text-dark"><i class="fas fa-file-import me-1"></i> Anexar arquivo do Banestes</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+        <div class="modal-body">
+            <p class="small text-muted mb-2">Escolha o arquivo como veio do banco (final <strong>.TGCBIEIBKA</strong>), sem abrir nem converter. Serve o da base completa (99999999...) e os de alterações (com a data no nome).
+                Cliente novo é cadastrado e quem mudou é atualizado, sem duplicar.</p>
+            <input type="file" class="form-control" id="arquivo-banestes">
+            <div class="text-danger small mt-2" id="erro-importar"></div>
+            <div id="envio-arquivo" class="mt-3" style="display:none;">
+                <div class="small text-muted mb-1" id="envio-texto"></div>
+                <div class="progress" style="height:16px;"><div class="progress-bar bg-success" id="envio-barra" style="width:0"></div></div>
+                <div class="small text-muted mt-1">Não feche esta página até o envio terminar. Depois disso, a leitura continua sozinha.</div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
+            <button type="button" class="btn btn-success" id="btn-importar" onclick="importarArquivo()"><i class="fas fa-upload"></i> Importar</button>
+        </div>
+    </div></div>
+</div>
+{% endif %}
+
+<div class="modal fade" id="modalAndamento" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title fw-bold text-dark"><i class="fas fa-tasks me-1"></i> Andamento</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+        <div class="modal-body" id="lista-lotes"></div>
+    </div></div>
+</div>
+
+<div class="modal fade" id="modalFicha" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
+        <div class="modal-header"><div><h5 class="modal-title fw-bold text-dark" id="ficha-nome"></h5><span class="small text-muted" id="ficha-documento"></span></div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+        <div class="modal-body" id="ficha-corpo"></div>
+    </div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    var CSRF = '{{ csrf_token }}';
+    var A_TRANSFERIR = 0, SELECIONADOS = new Set();
+    var COLUNAS = [{% for c in colunas %}'{{ c }}'{% if not forloop.last %}, {% endif %}{% endfor %}];
+    function milhar(n) { return Number(n || 0).toLocaleString('pt-BR'); }
+    function criar(tag, classe, texto) { var e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
+    function abrirModal(id) { bootstrap.Modal.getOrCreateInstance(document.getElementById(id)).show(); }
+
+    // ---- Tabela no padrão das outras telas, com as linhas buscadas no servidor (são mais de 100 mil).
+    // O filtro de cada coluna fica guardado no próprio DataTables, em JSON:
+    // {valores: [...]} = só os marcados; {contem: '...', exceto: [...]} = tudo o que tem o texto, menos os desmarcados.
+    function pedir(url, dados) {
+        return fetch(url, { method: 'POST', headers: { 'X-CSRFToken': CSRF, 'Content-Type': 'application/json' }, body: JSON.stringify(dados) })
+            .then(function (r) { return r.json(); });
+    }
+    function filtroDaColuna(indice) { var s = tableInstance ? tableInstance.column(indice).search() : ''; return s ? JSON.parse(s) : null; }
+    function filtrosAtuais() {
+        var colunas = {};
+        COLUNAS.forEach(function (nome, i) { var f = filtroDaColuna(i + 1); if (f) colunas[nome] = f; });
+        return colunas;
+    }
+    var texto = $.fn.dataTable.render.text(), aEsquerda = ['nome', 'email', 'cidade'];
+    var COLUNA_TIPO = COLUNAS.indexOf('tipo') + 1;
+    function filtrarDocumento(tipo) {
+        if (!tableInstance) return;
+        SELECIONADOS.clear();
+        tableInstance.column(COLUNA_TIPO).search(tipo ? JSON.stringify({ valores: [tipo] }) : '', false, false).draw();
+        verificarEstadoFiltros();
+        salvarFiltrosTabela();
+    }
+    function pintarCabecalhos(api) {          // azul = coluna filtrada
+        COLUNAS.forEach(function (nome, i) { $(api.column(i + 1).header()).find('.excel-header-btn').toggleClass('header-filtered', !!api.column(i + 1).search()); });
+        // Botões Todos / CPF / CNPJ: são um atalho para o filtro da coluna Tipo
+        var s = api.column(COLUNA_TIPO).search(), f = s ? JSON.parse(s) : { valores: [''] };
+        document.querySelectorAll('#filtro-documento .btn').forEach(function (b) {
+            b.classList.toggle('active', !!f.valores && f.valores.length === 1 && f.valores[0] === b.dataset.tipo);
+        });
+    }
+    $(document).ready(function () {
+        // Os botões do cabeçalho só existem depois da primeira carga: pinta os filtros que ficaram guardados
+        $('#tabela-banestes1').on('init.dt', function () { pintarCabecalhos($(this).DataTable()); });
+        iniciarTabelaExcel('tabela-banestes1', null, { dataTable: {
+            serverSide: true,
+            ajax: function (pedido, responder) {
+                var colunas = {};
+                pedido.columns.forEach(function (c, i) { if (i && c.search.value) colunas[COLUNAS[i - 1]] = JSON.parse(c.search.value); });
+                var ordem = pedido.order[0];
+                pedir("{% url 'banestes1_dados' %}", { inicio: pedido.start, colunas: colunas,
+                    ordem: ordem ? COLUNAS[ordem.column - 1] : '', decrescente: !!ordem && ordem.dir === 'desc' }).then(function (d) {
+                    if (d.erro) throw new Error(d.erro);
+                    A_TRANSFERIR = d.a_transferir;
+                    responder({ draw: pedido.draw, data: d.linhas, recordsTotal: d.total, recordsFiltered: d.filtrados });
+                }).catch(function () { avisoElegante('Não foi possível carregar a lista. Atualize a página.', 'Banestes 1'); });
+            },
+            columns: [{ data: 'id', className: 'text-center', render: function (id, tipo, linha) {
+                return {% if pode_transferir %}'<input type="checkbox" class="chk-cliente chk-delete" aria-label="Marcar" value="' + Number(id) + '"' +
+                    (linha.pendente ? (SELECIONADOS.has(id) ? ' checked' : '') : ' disabled') + '>'{% else %}''{% endif %};
+            } }].concat(COLUNAS.map(function (nome) {
+                return { data: nome, render: texto, className: aEsquerda.indexOf(nome) > -1 ? 'text-start' : 'text-center' };
+            })),
+            createdRow: function (tr, linha) { tr.dataset.id = linha.id; tr.classList.add('tr-clickable'); tr.title = 'Clique duas vezes para ver a ficha completa'; },
+            drawCallback: function () {
+                pintarCabecalhos(this.api());
+                var todos = document.getElementById('marcar-todos'); if (todos) todos.checked = false;
+                atualizarBotao();
+            }
+        } });
+    });
+
+    // Lista de valores do cabeçalho. Colunas com muitos valores mostram os primeiros; a busca procura em todos.
+    var esperaBusca = null, pedidoLista = 0;
+    function carregarLista(indice, busca, filtro) {
+        var caixa = document.getElementById('list-' + indice), numero = ++pedidoLista;
+        caixa.textContent = ''; caixa.appendChild(criar('div', 'excel-list-label text-muted', 'Carregando...'));
+        caixa.dataset.busca = busca; delete caixa.dataset.pronta;
+        pedir("{% url 'banestes1_valores' %}", { coluna: COLUNAS[indice - 1], busca: busca, colunas: filtrosAtuais() }).then(function (d) {
+            if (numero !== pedidoLista) return;                       // já abriu outra coluna ou digitou mais
+            var escolhidos = filtro && filtro.valores, fora = (filtro && filtro.exceto) || [];
+            // Os já escolhidos aparecem sempre, mesmo que não estejam entre os primeiros
+            var valores = Array.from(new Set((escolhidos || fora).concat(d.valores || [])));
+            caixa.textContent = '';
+            function item(rotulo, marcado, classe, valor) {
+                var div = criar('div', 'excel-list-label' + (valor == null ? ' border-bottom pb-2 mb-1' : '')), chk = criar('input', classe);
+                chk.type = 'checkbox'; chk.checked = marcado; if (valor != null) chk.value = valor;
+                div.append(chk, ' ' + rotulo);
+                div.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    if (e.target !== chk) chk.checked = !chk.checked;
+                    if (valor == null) caixa.querySelectorAll('.chk-item').forEach(function (c) { c.checked = chk.checked; });
+                });
+                caixa.appendChild(div);
+            }
+            item('(Selecionar Tudo)', !escolhidos, 'chk-tudo', null);
+            valores.forEach(function (v) { item(v, escolhidos ? escolhidos.indexOf(v) > -1 : fora.indexOf(v) < 0, 'chk-item', v); });
+            if (!valores.length) caixa.appendChild(criar('div', 'px-3 py-2 small text-muted', 'Nada encontrado.'));
+            if (d.tem_mais) caixa.appendChild(criar('div', 'px-3 py-2 small text-muted', 'Há mais valores. Use a busca acima para achar os outros.'));
+            caixa.dataset.pronta = '1';
+        }).catch(function () { if (numero === pedidoLista) caixa.textContent = 'Falha de conexão.'; });
+    }
+    window.atualizarListasDeFiltro = function (api, indice) {
+        var filtro = filtroDaColuna(indice), busca = (filtro && filtro.contem) || '';
+        $('#list-' + indice).closest('.excel-dropdown-menu').find('.excel-search-box input').val(busca);
+        carregarLista(indice, busca, filtro);
+    };
+    window.filtrarListaInterna = function (campo, indice) {
+        clearTimeout(esperaBusca);
+        if (event && event.key === 'Enter') { event.preventDefault(); }
+        esperaBusca = setTimeout(function () {
+            var busca = campo.value.trim();
+            if (busca !== document.getElementById('list-' + indice).dataset.busca) carregarLista(indice, busca, null);
+        }, 300);
+    };
+    window.aplicarFiltro = function (indice) {
+        var caixa = document.getElementById('list-' + indice), filtro = null;
+        var busca = $(caixa).closest('.excel-dropdown-menu').find('.excel-search-box input').val().trim();
+        function pegar(marcados) { return Array.from(caixa.querySelectorAll('.chk-item')).filter(function (c) { return c.checked === marcados; }).map(function (c) { return c.value; }); }
+        if (!caixa.dataset.pronta || busca !== caixa.dataset.busca) {     // clicou em OK antes de a lista chegar
+            if (busca) filtro = { contem: busca, exceto: [] };
+        } else if (caixa.querySelector('.chk-tudo').checked) {
+            var fora = pegar(false);
+            if (busca || fora.length) filtro = { contem: busca, exceto: fora };
+        } else {
+            filtro = { valores: pegar(true) };
+        }
+        clearTimeout(esperaBusca); pedidoLista++;
+        SELECIONADOS.clear();
+        tableInstance.column(indice).search(filtro ? JSON.stringify(filtro) : '', false, false).draw();
+        $('[data-bs-toggle="dropdown"]').dropdown('hide');
+        verificarEstadoFiltros();
+        salvarFiltrosTabela();
+    };
+
+    // ---- Ficha completa do cliente (todos os campos do layout que vieram preenchidos)
+    document.querySelector('#tabela-banestes1').addEventListener('dblclick', function (e) {
+        var tr = e.target.closest('tr[data-id]');
+        if (!tr || e.target.closest('input')) return;
+        fetch("{% url 'lista_banestes1' %}" + tr.dataset.id + '/').then(function (r) { return r.json(); }).then(function (d) {
+            if (!d.ok) { avisoElegante(d.erro || 'Não foi possível abrir.', 'Banestes 1'); return; }
+            document.getElementById('ficha-nome').textContent = d.nome || '(sem nome)';
+            document.getElementById('ficha-documento').textContent = d.documento || 'Sem CPF/CNPJ';
+            var corpo = document.getElementById('ficha-corpo'); corpo.innerHTML = '';
+            d.blocos.forEach(function (b) {
+                corpo.appendChild(criar('h6', 'fw-bold text-primary border-bottom pb-1 mt-3', b.titulo + (b.itens.length > 1 ? ' (' + b.itens.length + ')' : '')));
+                b.itens.forEach(function (campos) {
+                    var linha = criar('div', 'row g-2 mb-2 pb-2' + (b.itens.length > 1 ? ' border-bottom' : ''));
+                    if (!campos.length) linha.appendChild(criar('div', 'col-12 small text-muted', 'Nenhum campo preenchido.'));
+                    campos.forEach(function (c) {
+                        var col = criar('div', 'col-lg-3 col-md-4 col-6');
+                        col.appendChild(criar('div', 'text-muted', c.campo)).style.fontSize = '0.72rem';
+                        col.appendChild(criar('div', 'small text-dark text-break', c.valor));
+                        linha.appendChild(col);
+                    });
+                    corpo.appendChild(linha);
+                });
+            });
+            abrirModal('modalFicha');
+        }).catch(function () { avisoElegante('Falha de conexão.', 'Banestes 1'); });
+    });
+
+    // ---- Transferir para Clientes
+    function atualizarBotao() {
+        var btn = document.getElementById('btn-transferir'); if (!btn) return;
+        var n = SELECIONADOS.size;
+        document.getElementById('rotulo-transferir').textContent = n ? 'Transferir selecionados (' + milhar(n) + ')' : 'Transferir para Clientes (' + milhar(A_TRANSFERIR) + ')';
+        btn.disabled = !n && !A_TRANSFERIR;
+    }
+    // As marcações valem também ao mudar de página
+    document.addEventListener('change', function (e) {
+        var todos = e.target.id === 'marcar-todos';
+        if (!todos && !e.target.classList.contains('chk-cliente')) return;
+        (todos ? document.querySelectorAll('.chk-cliente:not(:disabled)') : [e.target]).forEach(function (c) {
+            if (todos) c.checked = e.target.checked;
+            SELECIONADOS[c.checked ? 'add' : 'delete'](Number(c.value));
+        });
+        atualizarBotao();
+    });
+    function transferir() {
+        var ids = Array.from(SELECIONADOS), qtd = ids.length || A_TRANSFERIR, colunas = filtrosAtuais();
+        var msg = 'Transferir ' + milhar(qtd) + ' cliente(s) ' + (ids.length ? 'selecionado(s)' : (Object.keys(colunas).length ? 'do filtro atual' : 'da base Banestes 1')) + ' para o card Clientes? ' +
+            'O CPF/CNPJ é a chave: não repete, e se o banco tiver mais de um cadastro do mesmo vai só o mais atualizado. Quem ainda não existe é cadastrado. Quem já existe só recebe o que está em branco: o que foi preenchido em Clientes não muda.';
+        if (qtd > 10000) msg += ' ATENÇÃO: a tela Clientes carrega todos os cadastros de uma vez e vai ficar muito lenta com essa quantidade.';
+        confirmarElegante(msg, function () {
+            pedir("{% url 'banestes1_transferir' %}", ids.length ? { ids: ids } : { colunas: colunas }).then(function (d) {
+                    if (!d.ok) { avisoElegante(d.erro || 'Não foi possível transferir.', 'Transferir para Clientes'); return; }
+                    SELECIONADOS.clear(); abrirAndamento();
+                }).catch(function () { avisoElegante('Falha de conexão.', 'Transferir para Clientes'); });
+        }, { titulo: 'Transferir para Clientes', textoConfirmar: 'Sim, transferir', corBotao: 'primary' });
+    }
+
+    // ---- Envio do arquivo em pedaços (o completo passa de 600 MB)
+    var PEDACO = 8 * 1024 * 1024, enviando = false;
+    window.addEventListener('beforeunload', function (e) { if (enviando) e.preventDefault(); });
+    async function importarArquivo() {
+        var arq = document.getElementById('arquivo-banestes').files[0], erro = document.getElementById('erro-importar');
+        var btn = document.getElementById('btn-importar'), barra = document.getElementById('envio-barra');
+        erro.textContent = '';
+        if (!arq) { erro.textContent = 'Escolha o arquivo.'; return; }
+        btn.disabled = true; enviando = true; document.getElementById('envio-arquivo').style.display = '';
+        try {
+            for (var inicio = 0, token = ''; inicio < arq.size; inicio += PEDACO) {
+                var f = new FormData();
+                f.append('inicio', inicio); f.append('total', arq.size); f.append('token', token); f.append('arquivo', arq.name);
+                f.append('parte', arq.slice(inicio, inicio + PEDACO), 'parte');
+                var d = await (await fetch("{% url 'banestes1_enviar_parte' %}", { method: 'POST', headers: { 'X-CSRFToken': CSRF }, body: f })).json();
+                if (!d.ok) throw new Error(d.erro || 'Não foi possível enviar o arquivo.');
+                token = d.token;
+                var pct = Math.min(100, Math.round((inicio + PEDACO) * 100 / arq.size));
+                barra.style.width = pct + '%'; barra.textContent = pct + '%';
+                document.getElementById('envio-texto').textContent = 'Enviando ' + arq.name + '...';
+            }
+            enviando = false;
+            bootstrap.Modal.getInstance(document.getElementById('modalImportar')).hide();
+            abrirAndamento();
+        } catch (e) {
+            erro.textContent = e instanceof SyntaxError || e instanceof TypeError ? 'Falha de conexão durante o envio. Tente de novo.' : e.message;
+        }
+        enviando = false; btn.disabled = false; barra.style.width = '0'; barra.textContent = '';
+        document.getElementById('envio-arquivo').style.display = 'none'; document.getElementById('arquivo-banestes').value = '';
+    }
+
+    // ---- Andamento
+    var relogio = null, estavaAtivo = false;
+    function abrirAndamento() { abrirModal('modalAndamento'); acompanhar(); }
+    function acompanhar() {
+        clearTimeout(relogio);
+        fetch("{% url 'banestes1_progresso' %}").then(function (r) { return r.json(); }).then(function (d) {
+            if (!d.ok) return;
+            var lista = document.getElementById('lista-lotes'); lista.innerHTML = '';
+            if (!d.lotes.length) lista.appendChild(criar('p', 'text-muted text-center my-4', 'Nenhum arquivo importado ainda.'));
+            d.lotes.forEach(function (l) {
+                var caixa = criar('div', 'border rounded p-2 mb-2'), topo = criar('div', 'd-flex justify-content-between small');
+                topo.appendChild(criar('strong', 'text-break', l.titulo + (l.detalhe ? ' - ' + l.detalhe : '')));
+                topo.appendChild(criar('span', 'text-muted text-nowrap ms-2', l.quando + (l.usuario ? ' - ' + l.usuario : '')));
+                var prog = criar('div', 'progress my-1'), barra = criar('div', 'progress-bar ' + (l.status === 'ERRO' ? 'bg-danger' : 'bg-success'), l.pct + '%');
+                prog.style.height = '14px'; barra.style.width = l.pct + '%'; prog.appendChild(barra);
+                caixa.append(topo, prog, criar('div', 'small text-muted', l.status_nome + (l.contagens.length ? ': ' + l.contagens.map(function (c) { return milhar(c[1]) + ' ' + c[0]; }).join(' · ') : '')));
+                if (l.mensagem) caixa.appendChild(criar('div', 'small text-danger', l.mensagem));
+                lista.appendChild(caixa);
+            });
+            var atual = d.lotes.filter(function (l) { return l.status === 'PROCESSANDO' || l.status === 'NA_FILA'; }).pop();
+            document.getElementById('faixa-andamento').style.display = atual ? '' : 'none';
+            if (atual) {
+                document.getElementById('faixa-texto').textContent = atual.titulo + ': ' + atual.status_nome.toLowerCase() + ' (' + atual.pct + '%)';
+                document.getElementById('faixa-barra').style.width = atual.pct + '%';
+            }
+            if (d.ativo) { estavaAtivo = true; relogio = setTimeout(acompanhar, 2500); }
+            else if (estavaAtivo) {          // terminou: atualiza a lista quando a pessoa fechar o andamento
+                estavaAtivo = false;
+                var modal = document.getElementById('modalAndamento');
+                if (modal.classList.contains('show')) modal.addEventListener('hidden.bs.modal', function () { location.reload(); }, { once: true });
+                else if (!document.querySelector('.modal.show')) location.reload();
+            }
+        }).catch(function () { relogio = setTimeout(acompanhar, 6000); });
+    }
+    acompanhar();
+</script>
+{% endblock %}

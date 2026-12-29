@@ -999,6 +999,7 @@ class PerfilUsuario(models.Model):
     base_form_status_emissao = models.IntegerField('Base_Form_StatusEmissao', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
     base_form_retorno_emissao = models.IntegerField('Base_Form_RetornoEmissao', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
     base_form_consulta_cnpj = models.IntegerField('Base_Form_ConsultaCnpj', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
+    base_form_banestes1 = models.IntegerField('Base_Form_Banestes1', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
 
     base_proc_unidade = models.IntegerField('Base_Proc_Unidade', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
     base_proc_colaboradores = models.IntegerField('Base_Proc_Colaboradores', default=0, validators=[MinValueValidator(0), MaxValueValidator(3)])
@@ -1474,6 +1475,87 @@ class ConsultaCnpj(models.Model):
     def cnpj_formatado(self):
         c = self.cnpj
         return f'{c[:2]}.{c[2:5]}.{c[5:8]}/{c[8:12]}-{c[12:]}' if len(c) == 14 else c
+
+
+# --- BANESTES 1: base de clientes do banco, lida do arquivo do sistema GCB (ver core/banestes1.py) ---
+class LoteBanestes1(models.Model):
+    """Um trabalho em segundo plano: a leitura de um arquivo ou o envio de clientes para o card Clientes."""
+    IMPORTACAO, ENVIO = 'IMPORTACAO', 'ENVIO'
+    TIPOS = [(IMPORTACAO, 'Importação de arquivo'), (ENVIO, 'Envio para Clientes')]
+    NA_FILA, PROCESSANDO, CONCLUIDO, ERRO = 'NA_FILA', 'PROCESSANDO', 'CONCLUIDO', 'ERRO'
+    STATUS_CHOICES = [(NA_FILA, 'Na fila'), (PROCESSANDO, 'Processando'), (CONCLUIDO, 'Concluído'), (ERRO, 'Erro')]
+
+    tipo = models.CharField("Tipo", max_length=12, choices=TIPOS)
+    status = models.CharField("Status", max_length=12, choices=STATUS_CHOICES, default=NA_FILA, db_index=True)
+    arquivo = models.CharField("Arquivo", max_length=200, blank=True, default='')
+    caminho = models.CharField("Arquivo temporário", max_length=300, blank=True, default='')
+    carga_completa = models.BooleanField("Arquivo com a base completa", default=False)
+    filtros = models.JSONField("O que enviar", default=dict, blank=True)
+    usuario = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='lotes_banestes1')
+    criado_em = models.DateTimeField(auto_now_add=True)
+    concluido_em = models.DateTimeField(null=True, blank=True)
+    batimento = models.DateTimeField("Último sinal do processamento", null=True, blank=True)
+    # De onde continuar se o sistema for reiniciado: byte do arquivo (importação) ou último id enviado (envio)
+    posicao = models.BigIntegerField(default=0)
+    total = models.BigIntegerField(default=0)
+    resumo = models.JSONField("Contagens", default=dict, blank=True)
+    mensagem = models.CharField("Mensagem", max_length=300, blank=True, default='')
+
+    class Meta:
+        ordering = ['-id']
+        verbose_name = "Processamento Banestes 1"
+        verbose_name_plural = "Processamentos Banestes 1"
+
+    def __str__(self):
+        return f'{self.get_tipo_display()} #{self.pk}'
+
+
+class ClienteBanestes1(models.Model):
+    """Um cadastro do banco. A chave é o código GCB: o mesmo CPF pode ter mais de um cadastro lá, e há
+    cadastros sem CPF. As colunas são o que a tela lista, filtra e envia; TODOS os campos do layout
+    ficam em `linhas` (as linhas originais do arquivo, compactadas) e são lidos na hora de abrir a ficha."""
+    PENDENTE, ENVIADO, REPETIDO, SEM_DOC, COM_LETRAS = 'PENDENTE', 'ENVIADO', 'REPETIDO', 'SEM_DOC', 'COM_LETRAS'
+    ENVIO_CHOICES = [(PENDENTE, 'A transferir'), (ENVIADO, 'Transferido'), (REPETIDO, 'CPF/CNPJ repetido'),
+                     (SEM_DOC, 'Sem CPF/CNPJ válido'), (COM_LETRAS, 'CNPJ com letras')]
+    NOVO, ALTERADO = 'NOVO', 'ALTERADO'
+
+    codigo_gcb = models.BigIntegerField("Código GCB", unique=True)
+    tipo = models.CharField("Tipo", max_length=1, choices=[('1', 'Pessoa Física'), ('2', 'Pessoa Jurídica')])
+    documento = models.CharField("CPF / CNPJ", max_length=14, blank=True, default='', db_index=True)
+    nome = models.CharField("Nome / Razão social", max_length=100, blank=True, default='', db_index=True)
+    celular = models.CharField("Celular", max_length=14, blank=True, default='')
+    telefone = models.CharField("Telefone", max_length=12, blank=True, default='')
+    email = models.CharField("E-mail", max_length=40, blank=True, default='')
+    cidade = models.CharField("Cidade", max_length=30, blank=True, default='')
+    uf = models.CharField("UF", max_length=2, blank=True, default='')
+    classificacao = models.CharField("Classificação", max_length=2, blank=True, default='')
+    status = models.CharField("Status no banco", max_length=2, blank=True, default='', db_index=True)
+    data_manutencao = models.DateField("Última manutenção no banco", null=True, blank=True)
+    carga_completa = models.BooleanField("Veio do arquivo com a base completa", default=False)
+    novidade = models.CharField("Na última importação", max_length=8, default=NOVO)
+    lote = models.ForeignKey(LoteBanestes1, on_delete=models.SET_NULL, null=True, blank=True, related_name='clientes')
+    atualizado_em = models.DateTimeField("Atualizado em", null=True, blank=True)
+    envio = models.CharField("Envio para Clientes", max_length=10, choices=ENVIO_CHOICES, default=PENDENTE, db_index=True)
+    enviado_em = models.DateTimeField("Enviado para Clientes em", null=True, blank=True)
+    # O que foi gravado em Clientes: se lá continua igual, uma alteração do banco pode atualizar
+    enviado = models.JSONField(default=dict, blank=True)
+    assinatura = models.CharField(max_length=40, blank=True, default='')
+    linhas = models.BinaryField(default=b'')
+
+    class Meta:
+        ordering = ['nome', 'id']
+        verbose_name = "Cliente Banestes 1"
+        verbose_name_plural = "Clientes Banestes 1"
+
+    def __str__(self):
+        return self.nome
+
+    @property
+    def documento_formatado(self):
+        d = self.documento
+        if len(d) == 11:
+            return f'{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}'
+        return f'{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}' if len(d) == 14 else d
 
 
 class ExtratoBase(models.Model):

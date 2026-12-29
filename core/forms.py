@@ -586,6 +586,7 @@ class NovoUsuarioForm(BootstrapMixin, forms.Form):
     base_form_status_emissao = criar_campo_permissao("↳ Form - Status das emissões")
     base_form_retorno_emissao = criar_campo_permissao("↳ Form - Retorno ao cliente das emissões")
     base_form_consulta_cnpj = criar_campo_permissao("↳ Form - Consulta CNPJ")
+    base_form_banestes1 = criar_campo_permissao("↳ Form - Banestes 1")
 
     base_proc_unidade = criar_campo_permissao("↳ Proc - Unidade")
     base_proc_colaboradores = criar_campo_permissao("↳ Proc - Colaboradores")

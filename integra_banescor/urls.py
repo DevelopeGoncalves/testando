@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.urls import path
-from core import views, views_vendas, views_usuarios, views_base_formularios, views_favoritos, views_links, views_consulta_cnpj, views_consorcio, views_extrato_consorcio
+from core import views, views_vendas, views_usuarios, views_base_formularios, views_favoritos, views_links, views_consulta_cnpj, views_banestes1, views_consorcio, views_extrato_consorcio
 from django.contrib.auth import views as auth_views
 
 
@@ -79,6 +79,13 @@ urlpatterns = [
     path('base/processamentos/consulta-cnpj/progresso/', views_consulta_cnpj.consulta_cnpj_progresso, name='consulta_cnpj_progresso'),
     path('base/processamentos/consulta-cnpj/transferir/', views_consulta_cnpj.consulta_cnpj_transferir, name='consulta_cnpj_transferir'),
     path('base/processamentos/consulta-cnpj/reprocessar/', views_consulta_cnpj.consulta_cnpj_reprocessar, name='consulta_cnpj_reprocessar'),
+    path('banestes-1/', views_banestes1.lista_banestes1, name='lista_banestes1'),
+    path('banestes-1/dados/', views_banestes1.banestes1_dados, name='banestes1_dados'),
+    path('banestes-1/valores/', views_banestes1.banestes1_valores, name='banestes1_valores'),
+    path('banestes-1/enviar-parte/', views_banestes1.banestes1_enviar_parte, name='banestes1_enviar_parte'),
+    path('banestes-1/progresso/', views_banestes1.banestes1_progresso, name='banestes1_progresso'),
+    path('banestes-1/transferir/', views_banestes1.banestes1_transferir, name='banestes1_transferir'),
+    path('banestes-1/<int:cliente_id>/', views_banestes1.banestes1_ficha, name='banestes1_ficha'),
     path('clientes/consultar-cnpj/', views_base_formularios.consultar_cnpj_cliente, name='consultar_cnpj_cliente'),
     
     # 7.1 TELA LOGIN 

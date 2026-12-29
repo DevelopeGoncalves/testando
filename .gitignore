@@ -19,3 +19,5 @@ db.sqlite3
 # Pasta anexos/: anexos da Emissao (documentos de clientes) e anexos/logos (logos dos Links favoritos) - nao versionar
 /anexos/
 
+# Arquivos do Banestes (GCB) com dados reais de clientes (CPF, renda, endereço) - nao versionar
+/PdCase Dados/

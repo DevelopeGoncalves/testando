@@ -38,6 +38,7 @@ CATALOGO_FAVORITOS = [
     {'chave': 'baseform_retorno_emissao', 'aba': 'Base > Formulários', 'titulo': 'Retorno ao cliente (Emissões)', 'subtitulo': 'Gerenciar os retornos de cada status', 'icone': 'fas fa-reply', 'rota': 'lista_retorno_emissao', 'permissao': 'base_form_retorno_emissao'},
 
     {'chave': 'baseform_consulta_cnpj', 'aba': 'Base > Formulários', 'titulo': 'Consulta CNPJ', 'subtitulo': 'Base com os dados da Receita (endereço)', 'icone': 'fas fa-search-location', 'rota': 'lista_consulta_cnpj', 'permissao': 'base_form_consulta_cnpj'},
+    {'chave': 'baseform_banestes1', 'aba': 'Base > Formulários', 'titulo': 'Banestes 1', 'subtitulo': 'Base de clientes do Banestes', 'icone': 'fas fa-university', 'rota': 'lista_banestes1', 'permissao': 'base_form_banestes1'},
 
     # ---- Base > Processamentos (abrem o pop-up de importação) ----
     {'chave': 'baseproc_unidades', 'aba': 'Base > Processamentos', 'titulo': 'Importar Unidades', 'subtitulo': 'Atualizar base de unidades', 'icone': 'fas fa-file-import', 'rota': 'base_processamentos', 'query': '?abrir=modalImportarUnidades', 'permissao': 'base_proc_unidade'},
