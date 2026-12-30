@@ -1,0 +1,36 @@
+{# Ficha completa de um cadastro do banco: usada em Clientes do Banco e em Clientes Banescor. Abrir com abrirFichaBanco(id). #}
+<div class="modal fade" id="modalFicha" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
+        <div class="modal-header"><div><h5 class="modal-title fw-bold text-dark" id="ficha-nome"></h5><span class="small text-muted" id="ficha-documento"></span></div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+        <div class="modal-body" id="ficha-corpo"></div>
+    </div></div>
+</div>
+<script>
+    function criar(tag, classe, texto) { var e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
+    function abrirModal(id) { bootstrap.Modal.getOrCreateInstance(document.getElementById(id)).show(); }
+    // Todos os campos do layout do banco que vieram preenchidos
+    function abrirFichaBanco(id) {
+        fetch("{% url 'lista_banestes1' %}" + id + '/').then(function (r) { return r.json(); }).then(function (d) {
+            if (!d.ok) { avisoElegante(d.erro || 'Não foi possível abrir.', 'Clientes do Banco'); return; }
+            document.getElementById('ficha-nome').textContent = d.nome || '(sem nome)';
+            document.getElementById('ficha-documento').textContent = d.documento || 'Sem CPF/CNPJ';
+            var corpo = document.getElementById('ficha-corpo'); corpo.innerHTML = '';
+            d.blocos.forEach(function (b) {
+                corpo.appendChild(criar('h6', 'fw-bold text-primary border-bottom pb-1 mt-3', b.titulo + (b.itens.length > 1 ? ' (' + b.itens.length + ')' : '')));
+                b.itens.forEach(function (campos) {
+                    var linha = criar('div', 'row g-2 mb-2 pb-2' + (b.itens.length > 1 ? ' border-bottom' : ''));
+                    if (!campos.length) linha.appendChild(criar('div', 'col-12 small text-muted', 'Nenhum campo preenchido.'));
+                    campos.forEach(function (c) {
+                        var col = criar('div', 'col-lg-3 col-md-4 col-6');
+                        col.appendChild(criar('div', 'text-muted', c.campo)).style.fontSize = '0.72rem';
+                        col.appendChild(criar('div', 'small text-dark text-break', c.valor));
+                        linha.appendChild(col);
+                    });
+                    corpo.appendChild(linha);
+                });
+            });
+            abrirModal('modalFicha');
+        }).catch(function () { avisoElegante('Falha de conexão.', 'Clientes do Banco'); });
+    }
+</script>

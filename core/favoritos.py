@@ -31,14 +31,14 @@ CATALOGO_FAVORITOS = [
     {'chave': 'baseform_agrupamentos', 'aba': 'Base > Formulários', 'titulo': 'Agrupamentos', 'subtitulo': 'Gerenciar grupos de produtos', 'icone': 'fas fa-layer-group', 'rota': 'lista_agrupamentos', 'permissao': 'base_form_agrupamentos'},
     {'chave': 'baseform_metas', 'aba': 'Base > Formulários', 'titulo': 'Metas', 'subtitulo': 'Gerenciar metas mensais', 'icone': 'fas fa-bullseye', 'rota': 'lista_metas', 'permissao': 'base_form_metas'},
     {'chave': 'baseform_tipopessoa', 'aba': 'Base > Formulários', 'titulo': 'Tipos de pessoa', 'subtitulo': 'Gerenciar indicadores', 'icone': 'fas fa-id-card', 'rota': 'tipo_pessoa_lista', 'permissao': 'base_form_tipopessoa'},
-    {'chave': 'baseform_clientes', 'aba': 'Base > Formulários', 'titulo': 'Clientes', 'subtitulo': 'Gerenciar cadastro de clientes', 'icone': 'fas fa-user-friends', 'rota': 'lista_clientes', 'permissao': 'base_form_clientes'},
+    {'chave': 'baseform_clientes', 'aba': 'Base > Formulários', 'titulo': 'Clientes Banescor', 'subtitulo': 'Gerenciar cadastro de clientes', 'icone': 'fas fa-user-friends', 'rota': 'lista_clientes', 'permissao': 'base_form_clientes'},
     {'chave': 'baseform_estados_anbima', 'aba': 'Base > Formulários', 'titulo': 'Regiões ANBIMA', 'subtitulo': 'Gerenciar regiões ANBIMA', 'icone': 'fas fa-map-marker-alt', 'rota': 'lista_estados_anbima', 'permissao': 'base_form_estados_anbima'},
     {'chave': 'baseform_fundos_anbima', 'aba': 'Base > Formulários', 'titulo': 'Fundos de Previdência ANBIMA', 'subtitulo': 'Gerenciar fundos ANBIMA', 'icone': 'fas fa-coins', 'rota': 'lista_fundos_anbima', 'permissao': 'base_form_fundos_anbima'},
     {'chave': 'baseform_status_emissao', 'aba': 'Base > Formulários', 'titulo': 'Status (Emissões)', 'subtitulo': 'Gerenciar os status da emissão', 'icone': 'fas fa-tasks', 'rota': 'lista_status_emissao', 'permissao': 'base_form_status_emissao'},
     {'chave': 'baseform_retorno_emissao', 'aba': 'Base > Formulários', 'titulo': 'Retorno ao cliente (Emissões)', 'subtitulo': 'Gerenciar os retornos de cada status', 'icone': 'fas fa-reply', 'rota': 'lista_retorno_emissao', 'permissao': 'base_form_retorno_emissao'},
 
     {'chave': 'baseform_consulta_cnpj', 'aba': 'Base > Formulários', 'titulo': 'Consulta CNPJ', 'subtitulo': 'Base com os dados da Receita (endereço)', 'icone': 'fas fa-search-location', 'rota': 'lista_consulta_cnpj', 'permissao': 'base_form_consulta_cnpj'},
-    {'chave': 'baseform_banestes1', 'aba': 'Base > Formulários', 'titulo': 'Banestes 1', 'subtitulo': 'Base de clientes do Banestes', 'icone': 'fas fa-university', 'rota': 'lista_banestes1', 'permissao': 'base_form_banestes1'},
+    {'chave': 'baseform_banestes1', 'aba': 'Base > Formulários', 'titulo': 'Clientes do Banco', 'subtitulo': 'Base de clientes do Banestes', 'icone': 'fas fa-university', 'rota': 'lista_banestes1', 'permissao': 'base_form_banestes1'},
 
     # ---- Base > Processamentos (abrem o pop-up de importação) ----
     {'chave': 'baseproc_unidades', 'aba': 'Base > Processamentos', 'titulo': 'Importar Unidades', 'subtitulo': 'Atualizar base de unidades', 'icone': 'fas fa-file-import', 'rota': 'base_processamentos', 'query': '?abrir=modalImportarUnidades', 'permissao': 'base_proc_unidade'},

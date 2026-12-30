@@ -4,6 +4,7 @@ from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render, redirect, get_object_or_404
 
+from . import banestes1
 from .forms import (
     UnidadeForm, ProdutoForm, MetaMensalForm, AgrupamentoForm, RamoForm, ColaboradorForm,
     ContratadoForm, SeguradoraForm, TipoDocumentoForm, ClienteForm, EstadoAnbimaForm,
@@ -14,6 +15,8 @@ from .models import (
     TipoDocumento, Cliente, TipoPessoa, EstadoAnbima, FundoAnbima, StatusEmissao,
     RetornoClienteEmissao,
 )
+
+from .views_consulta_cnpj import _nivel
 
 # Aba Base > Formulários: a tela com os cards e a lista/cadastro de cada card (Unidades,
 # Colaboradores, Contratados, Seguradoras, Tipos documento, Ramos, Produtos, Agrupamentos, Metas,
@@ -424,12 +427,21 @@ def lista_clientes(request):
         for campo in ClienteForm.base_fields:
             valor = getattr(cliente, 'tipo_pessoa_id' if campo == 'tipo_pessoa' else campo, '')
             dados[campo] = valor.isoformat() if hasattr(valor, 'isoformat') else ('' if valor is None else str(valor))
+        antes = (cliente.banco_dados or {}).get('antes') or {}
+        dados['_banco'] = {
+            'situacao': cliente.get_banco_situacao_display(),
+            'ficha': cliente.banco_id if _nivel(user, 'base_form_banestes1') > 0 else None,
+            'em': cliente.banco_em.astimezone().strftime('%d/%m/%Y %H:%M') if cliente.banco_em else '',
+            'antes': [f'{Cliente._meta.get_field(campo).verbose_name}: {valor}' for campo, valor in antes.items()],
+        }
         return JsonResponse(dados)
 
-    items = Cliente.objects.only('cpf_cnpj', 'nome', 'logradouro', 'numero', 'complemento', 'bairro', 'cep', 'cidade',
+    banestes1.garantir_worker()          # retoma o cruzamento se o sistema foi reiniciado no meio
+    items = Cliente.objects.only('telefone', 'banco_situacao', 'cpf_cnpj', 'nome', 'logradouro', 'numero', 'complemento', 'bairro', 'cep', 'cidade',
                                  'uf', 'codigo_municipio_ibge', 'situacao_cadastral', 'celular', 'email').order_by('nome')
     return render(request, 'core/base/formularios/clientes.html', {
-        'clientes': items, 'form_cliente': form, 'pode_editar_cliente': pode_editar})
+        'clientes': items, 'form_cliente': form, 'pode_editar_cliente': pode_editar,
+        'pode_cruzar': _nivel(user, 'base_form_clientes') >= 2})
 
 
 @login_required

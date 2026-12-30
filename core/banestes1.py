@@ -1,4 +1,4 @@
-"""Banestes 1: lê o arquivo de clientes do banco (layout em banestes1_layout.py) e envia para o card Clientes.
+"""Clientes do Banco (Banestes 1): lê o arquivo do banco (layout em banestes1_layout.py) e cruza com Clientes Banescor.
 
 Os dois trabalhos rodam em segundo plano (LoteBanestes1), em blocos: cada bloco grava junto os clientes e a
 posição em que parou, então se o sistema for reiniciado ele continua dali.
@@ -6,8 +6,11 @@ posição em que parou, então se o sistema for reiniciado ele continua dali.
 Importação: a chave é o código GCB. Arquivo novo cadastra quem não existe e atualiza quem mudou; cadastro com
 data de manutenção mais antiga que a da base não sobrescreve o mais novo.
 
-Envio para Clientes: quem não existe é criado. Em quem já existe só entra o que está vazio lá, ou o que o
-próprio Banestes 1 tinha gravado e ninguém mexeu; o que foi editado em Clientes fica como está."""
+Cada CPF/CNPJ aparece uma vez só: se o banco tiver mais de um cadastro do mesmo, vale o mais atualizado.
+
+Cruzamento: roda sozinho no fim de cada importação e quando entra cliente novo em Clientes Banescor. É pelo CPF (o
+CNPJ já é atualizado pela Receita). Vale a última mudança: quando o banco traz um dado novo ele substitui o de
+Clientes Banescor (o valor anterior fica guardado); o que alguém corrigir depois só muda se o banco mudar de novo."""
 import hashlib
 import logging
 import os
@@ -20,19 +23,18 @@ from datetime import date, timedelta
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
-from django.db import IntegrityError, OperationalError, close_old_connections, connection, transaction
-from django.db.models import Case, CharField, Count, F, IntegerField, Q, Value, When
+from django.db import OperationalError, close_old_connections, connection, transaction
+from django.db.models import Case, CharField, Count, Exists, F, IntegerField, OuterRef, Q, Value, When
 from django.utils import timezone
 from validate_docbr import CNPJ, CPF
 
 from .banestes1_layout import CAMPOS, CODIGOS, TAMANHO_LINHA, TITULOS
-from .clientes_sync import _cidade, buscar_cliente, cortar, tipo_pessoa_cliente, variantes_documento
-from .models import (Cliente, ClienteBanestes1, Indicacao, IndicacaoEndosso, IndicacaoRenovacao, LoteBanestes1,
-                     RegistroProducao)
+from .clientes_sync import _cidade, cortar, documento_canonico, propagar_para_indicacoes, propagar_para_registros
+from .models import Cliente, ClienteBanestes1, LoteBanestes1
 from .odonto import _sem_acento
 
 CLIENTES_POR_BLOCO = 1000
-ENVIOS_POR_BLOCO = 300
+CRUZAMENTOS_POR_BLOCO = 300
 SEM_SINAL = timedelta(minutes=2)      # processamento sem sinal por mais que isso = sistema reiniciado no meio
 
 logger = logging.getLogger(__name__)
@@ -359,14 +361,18 @@ def importar(lote):
     return ''
 
 
-# ---------------------------------------------------------------- Colunas da tela (filtro tipo Excel, também usado no envio)
+# ---------------------------------------------------------------- Colunas da tela (filtro tipo Excel)
 VAZIO = '-'                            # como a tela mostra um campo em branco
 VALORES_NA_LISTA = 300
 TIPOS_NOMES = {'1': 'Física', '2': 'Jurídica'}
-NOMES = {'tipo': TIPOS_NOMES, 'classificacao': CODIGOS['CLASSIFICACAO'], 'status': CODIGOS['STATUS'],
-         'envio': dict(ClienteBanestes1.ENVIO_CHOICES)}
+NOMES = {'tipo': TIPOS_NOMES, 'classificacao': CODIGOS['CLASSIFICACAO'], 'status': CODIGOS['STATUS']}
 COLUNAS = ('codigo_gcb', 'documento', 'tipo', 'nome', 'celular', 'telefone', 'email', 'cidade', 'uf', 'classificacao', 'status',
-           'data_manutencao', 'novidade', 'envio')
+           'data_manutencao', 'novidade', 'cruzamento')
+
+
+def visiveis():
+    """Uma linha por CPF/CNPJ: os cadastros repetidos do banco ficam guardados, mas fora da tela."""
+    return ClienteBanestes1.objects.exclude(envio=ClienteBanestes1.REPETIDO)
 
 
 def com_nomes(consulta, ultima):
@@ -376,11 +382,16 @@ def com_nomes(consulta, ultima):
     nomes['novidade_nome'] = Case(When(lote_id=ultima or 0, novidade=ClienteBanestes1.NOVO, then=Value('Novo')),
                                   When(lote_id=ultima or 0, novidade=ClienteBanestes1.ALTERADO, then=Value('Alterado')),
                                   default=Value(''), output_field=CharField())
+    nomes['cruzamento_nome'] = Case(
+        When(Exists(Cliente.objects.filter(banco=OuterRef('pk'))), then=Value('Cruzado')),
+        When(envio=ClienteBanestes1.SEM_DOC, then=Value('Sem CPF/CNPJ válido')),
+        When(envio=ClienteBanestes1.COM_LETRAS, then=Value('CNPJ com letras')),
+        default=Value(''), output_field=CharField())
     return consulta.annotate(**nomes)
 
 
 def campo_da_coluna(coluna):
-    return f'{coluna}_nome' if coluna in NOMES or coluna == 'novidade' else coluna
+    return f'{coluna}_nome' if coluna in NOMES or coluna in ('novidade', 'cruzamento') else coluna
 
 
 def mostrar(coluna, valor):
@@ -447,7 +458,7 @@ def ordenar(consulta, coluna='', decrescente=False):
 def valores_da_coluna(coluna, busca, filtros):
     """Os valores para marcar no filtro da coluna, entre as linhas que passam nos filtros das OUTRAS colunas."""
     outras = {c: f for c, f in (filtros.get('colunas') or {}).items() if c != coluna}
-    consulta = filtrar(ClienteBanestes1.objects.all(), {**filtros, 'colunas': outras})
+    consulta = filtrar(visiveis(), {**filtros, 'colunas': outras})
     if busca:
         consulta = consulta.filter(_contem(consulta, coluna, busca))
     campo = campo_da_coluna(coluna)
@@ -459,12 +470,12 @@ def ultima_importacao():
     return LoteBanestes1.objects.filter(tipo=LoteBanestes1.IMPORTACAO, status=LoteBanestes1.CONCLUIDO).order_by('-id').first()
 
 
-# ---------------------------------------------------------------- Envio para o card Clientes
+# ---------------------------------------------------------------- Cruzamento com Clientes Banescor
 ENDERECO = ('cep', 'logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf')
 
 
 def dados_para_clientes(registro_banestes):
-    """O que vai para o card Clientes, já no formato e no tamanho dos campos de lá (só o que veio preenchido).
+    """O que o banco informa para Clientes Banescor, já no formato e no tamanho dos campos de lá (só o que veio preenchido).
 
     Responsável, sócios, cônjuge e imóveis não vão: no arquivo completo esses campos vêm com valores fixos de
     teste (a mesma pessoa em todos). "Outros / União estável" também não: não dá para saber qual dos dois é."""
@@ -503,38 +514,155 @@ def dados_para_clientes(registro_banestes):
     return {k: v for k, v in dados.items() if v}, _endereco_do_cliente(linha, registro) or {}
 
 
-def _igual(a, b):
-    return str(a or '') == str(b or '')
+def _norm(valor):
+    """Para comparar: o arquivo do banco vem sem acento, então "José" e "JOSE" são iguais."""
+    return _sem_acento(str(valor or '')) or ''
 
 
-def _completar(cliente, dados, endereco, enviado):
-    """Aplica no cliente o que pode entrar (vazio lá, ou gravado antes pelo Banestes e não mexido). Devolve os campos."""
-    alterados = []
-    for campo, valor in dados.items():
-        atual = getattr(cliente, campo)
-        if not _igual(valor, atual) and (not atual or (campo in enviado and _igual(atual, enviado[campo]))):
+def _nomes_batem(cliente, nome_no_banco):
+    """O primeiro nome tem de ser o mesmo: se não for, o CPF deve estar trocado e nada pode ser copiado."""
+    nome = _norm(cliente.nome)
+    if not nome_no_banco or not any(ch.isalpha() for ch in nome):          # sem nome (ou o próprio número)
+        return True
+    return nome.split()[0] == _norm(nome_no_banco).split()[0]
+
+
+def _aplicar(cliente, dados, endereco, so_vazios):
+    """Leva os dados do banco para o cliente e devolve os campos que mudaram.
+    `so_vazios`: cliente que acabou de ser cadastrado (o que a pessoa digitou agora é o mais novo)."""
+    guardado = cliente.banco_dados or {}
+    visto, antes, alterados = guardado.get('visto') or {}, dict(guardado.get('antes') or {}), []
+
+    def trocar(campos):
+        for campo, valor in campos.items():
+            atual = getattr(cliente, campo)
+            if atual and str(atual) != str(valor or ''):
+                antes[campo] = str(atual)
             setattr(cliente, campo, valor)
             alterados.append(campo)
+
+    for campo, valor in dados.items():
+        atual = getattr(cliente, campo)
+        if campo == 'nome' and not any(ch.isalpha() for ch in atual or ''):
+            atual = ''
+        if _norm(atual) == _norm(valor) or (campo == 'nome' and atual and _norm(atual).startswith(_norm(valor))):
+            continue                                  # igual, ou o banco só tem o nome cortado
+        # Já com outro valor aqui: só troca se o banco mudou desde a última vez
+        if not atual or (not so_vazios and _norm(visto.get(campo)) != _norm(valor)):
+            trocar({campo: valor})
     # O endereço entra inteiro ou não entra, para não misturar a rua de um com o número de outro
-    if endereco:
+    if endereco and any(_norm(getattr(cliente, c)) != _norm(endereco[c]) for c in ENDERECO):
         livre = not any(getattr(cliente, c) for c in ENDERECO)
-        intacto = 'logradouro' in enviado and all(_igual(getattr(cliente, c), enviado.get(c)) for c in ENDERECO)
-        if (livre or intacto) and any(not _igual(getattr(cliente, c), endereco[c]) for c in ENDERECO):
+        mudou = any(_norm(visto.get(c)) != _norm(endereco[c]) for c in ENDERECO)
+        if livre or (mudou and not so_vazios):
             cidade_antes = _cidade(cliente.cidade, cliente.uf)
-            for c in ENDERECO:
-                setattr(cliente, c, endereco[c])
-            alterados += ENDERECO
+            trocar({c: endereco[c] for c in ENDERECO})
             if cliente.codigo_municipio_ibge and _cidade(cliente.cidade, cliente.uf) != cidade_antes:
-                cliente.codigo_municipio_ibge = ''    # o código é da cidade antiga
-                alterados.append('codigo_municipio_ibge')
+                trocar({'codigo_municipio_ibge': ''})  # o código é da cidade antiga
+    cliente.banco_dados = {'visto': {c: str(v) for c, v in {**dados, **endereco}.items() if v}, 'antes': antes}
     return alterados
+
+
+ESPELHADOS = {'nome', 'nome_social', 'celular', 'telefone', 'email'}      # o que a produção e as vendas copiam do cliente
+CAMPOS_BANCO = ['banco', 'banco_situacao', 'banco_em', 'banco_dados']
+
+
+def cpf_do_cliente(cliente):
+    """O CPF para cruzar ('' se for CNPJ ou se não tiver)."""
+    documento = documento_canonico(cliente.cpf_cnpj, cliente.tipo_pessoa.tipo_pessoa if cliente.tipo_pessoa else '')
+    return documento if len(documento) == 11 else ''
+
+
+def cadastros_do_banco(cpfs):
+    """{cpf: o cadastro do banco que vale para ele}."""
+    return {c.documento: c for c in ClienteBanestes1.objects.filter(id__in=_principais([c for c in cpfs if c]).values())}
+
+
+def cruzar(cliente, cpf, banco, so_vazios=False):
+    """Cruza um cliente (sem salvar). Devolve (campos dele que mudaram, se o cruzamento em si mudou)."""
+    antes = (cliente.banco_id, cliente.banco_situacao, cliente.banco_dados)
+    if cliente.banco_id and cliente.banco.documento != cpf:       # trocaram o CPF: é outra pessoa
+        cliente.banco_dados = {}
+    alterados = []
+    if not cpf or banco is None:
+        cliente.banco, cliente.banco_situacao = None, Cliente.NAO_ACHOU if cpf else ''
+    else:
+        dados, endereco = dados_para_clientes(banco)
+        if not _nomes_batem(cliente, dados.get('nome')):
+            cliente.banco, cliente.banco_situacao = None, Cliente.NOME_DIFERENTE
+        else:
+            if not cliente.banco_dados and banco.enviado:         # foi pela transferência antiga
+                cliente.banco_dados = {'visto': banco.enviado}
+            alterados = _aplicar(cliente, dados, endereco, so_vazios)
+            cliente.banco, cliente.banco_situacao = banco, Cliente.CRUZADO
+    if alterados:
+        cliente.banco_em = timezone.now()
+    return alterados, antes != (cliente.banco_id, cliente.banco_situacao, cliente.banco_dados)
+
+
+def _salvar_cruzado(cliente, campos):
+    Cliente.objects.filter(pk=cliente.pk).update(**{c: getattr(cliente, c) for c in [*campos, *CAMPOS_BANCO]})
+
+
+def cruzar_ao_salvar(cliente, criado):
+    """Chamado quando um cliente é salvo (ver signals.py): cruza o que é novo ou ainda não tinha cruzado."""
+    cpf = cpf_do_cliente(cliente)
+    if not criado and cliente.banco_id and cliente.banco.documento == cpf:
+        return
+    if not cpf and not cliente.banco_situacao:
+        return
+    alterados, mudou = cruzar(cliente, cpf, cadastros_do_banco([cpf]).get(cpf), so_vazios=True)
+    if alterados or mudou:
+        _salvar_cruzado(cliente, alterados)
+
+
+def espelhar(cliente):
+    """Desce os dados para a produção e as vendas do cliente (o mesmo que acontece ao salvar na tela)."""
+    propagar_para_registros(cliente)
+    propagar_para_indicacoes(cliente)
+
+
+def pedir_cruzamento(usuario=None):
+    """Coloca na fila o cruzamento de todos os clientes (se já houver um esperando, é ele mesmo)."""
+    if not LoteBanestes1.objects.filter(tipo=LoteBanestes1.CRUZAMENTO, status=LoteBanestes1.NA_FILA).exists():
+        LoteBanestes1.objects.create(tipo=LoteBanestes1.CRUZAMENTO, total=Cliente.objects.count(), usuario=usuario)
+
+
+def cruzar_todos(lote):
+    marcar_repetidos()
+    while True:
+        ids = list(Cliente.objects.filter(id__gt=lote.posicao).order_by('id').values_list('id', flat=True)[:CRUZAMENTOS_POR_BLOCO])
+        if not ids:
+            return ''
+        antes = dict(lote.resumo)
+
+        def gravar():                                 # tudo é lido de novo aqui: o bloco pode ser repetido
+            resumo = dict(antes)
+            clientes = [(c, cpf_do_cliente(c)) for c in Cliente.objects.filter(id__in=ids).select_related('tipo_pessoa', 'banco')]
+            do_banco = cadastros_do_banco([cpf for _, cpf in clientes])
+            for cliente, cpf in clientes:
+                alterados, mudou = cruzar(cliente, cpf, do_banco.get(cpf))
+                if alterados:
+                    _salvar_cruzado(cliente, alterados)
+                    if ESPELHADOS & set(alterados):
+                        espelhar(cliente)
+                elif mudou:
+                    _salvar_cruzado(cliente, [])
+                _somar(resumo, 'sem_cpf' if not cpf else 'nao_achou' if cliente.banco_situacao == Cliente.NAO_ACHOU
+                       else 'nome_diferente' if cliente.banco_situacao == Cliente.NOME_DIFERENTE
+                       else 'atualizados' if alterados else 'sem_mudanca')
+            _somar(resumo, 'lidos', len(ids))
+            _marcar(lote, posicao=ids[-1], resumo=resumo)
+        _gravar(gravar)
+        time.sleep(0.02)                              # deixa os outros usuários gravarem entre um bloco e outro
 
 
 def _principais(documentos):
     """Para cada CPF/CNPJ, qual cadastro vale: o mais atualizado (data da última manutenção no banco).
     Na mesma data, o que está válido no banco; depois, o de código maior."""
     melhores = {}
-    for c in ClienteBanestes1.objects.filter(documento__in=documentos).values('id', 'documento', 'status', 'data_manutencao', 'codigo_gcb'):
+    for c in ClienteBanestes1.objects.filter(documento__in=documentos).exclude(
+            envio__in=(ClienteBanestes1.SEM_DOC, ClienteBanestes1.COM_LETRAS)).values('id', 'documento', 'status', 'data_manutencao', 'codigo_gcb'):
         nota = (c['data_manutencao'] or date.min, c['status'] in ('V', 'VA', 'VD', 'VR', 'VS'), c['codigo_gcb'])
         if c['documento'] not in melhores or nota > melhores[c['documento']][0]:
             melhores[c['documento']] = (nota, c['id'])
@@ -542,8 +670,8 @@ def _principais(documentos):
 
 
 def marcar_repetidos():
-    """Deixa "A transferir" só o cadastro mais atualizado de cada CPF/CNPJ; os outros ficam como repetidos."""
-    situacoes = (ClienteBanestes1.PENDENTE, ClienteBanestes1.REPETIDO)
+    """Cada CPF/CNPJ aparece uma vez: vale o cadastro mais atualizado e os outros ficam como repetidos."""
+    vale, repetido = ClienteBanestes1.PENDENTE, ClienteBanestes1.REPETIDO
     documentos = list(ClienteBanestes1.objects.exclude(documento='').order_by().values('documento').annotate(
         q=Count('id')).filter(q__gt=1).values_list('documento', flat=True))
     for i in range(0, len(documentos), 500):
@@ -552,94 +680,26 @@ def marcar_repetidos():
 
         def gravar():
             base = ClienteBanestes1.objects.filter(documento__in=parte)
-            base.filter(envio=situacoes[0]).exclude(id__in=principais).update(envio=situacoes[1])
-            base.filter(envio=situacoes[1], id__in=principais).update(envio=situacoes[0])
+            base.filter(envio__in=(vale, ClienteBanestes1.ENVIADO)).exclude(id__in=principais).update(envio=repetido)
+            base.filter(envio=repetido, id__in=principais).update(envio=vale)
         _gravar(gravar)
 
 
-def _formas(documento):
-    """Todas as formas em que `buscar_cliente` acha esse documento (com máscara, sem os zeros da frente...)."""
-    formas = {*variantes_documento(documento), documento.lstrip('0')}
-    return formas | {documento.zfill(n) for n in (12, 13, 14)} if len(documento) == 11 else formas
+def excluir(consulta):
+    """Apaga cadastros do banco (e os repetidos ocultos do mesmo CPF/CNPJ, que senão apareceriam no lugar).
+    Clientes Banescor continua com os dados que já recebeu; só deixa de estar cruzado."""
+    escolhidos = list(consulta.order_by().values_list('id', 'documento', 'envio'))
+    for i in range(0, len(escolhidos), 400):
+        parte = escolhidos[i:i + 400]
+        documentos = {doc for _, doc, envio in parte if envio in (ClienteBanestes1.PENDENTE, ClienteBanestes1.ENVIADO)}
 
-
-def _ja_usados(modelo, campo, formas):
-    return set(modelo.objects.filter(**{f'{campo}__in': formas}).values_list(campo, flat=True))
-
-
-def enviar_bloco(registros, resumo, em_massa=True):
-    """Envia um bloco de ClienteBanestes1 para Clientes. Chamar dentro de uma transação."""
-    agora = timezone.now()
-    documentos = {r.documento for r in registros}
-    principais = _principais(documentos)
-    # Outro cadastro do mesmo CPF/CNPJ que já tinha ido e agora ficou para trás: este mais novo assume o lugar dele
-    substituidos = {c.documento: c for c in ClienteBanestes1.objects.filter(documento__in=documentos, envio=ClienteBanestes1.ENVIADO)
-                    if principais.get(c.documento) != c.id}
-    formas = {d: _formas(d) for d in documentos}
-    todas = set().union(*formas.values()) if formas else set()
-    cadastrados = _ja_usados(Cliente, 'cpf_cnpj', todas)
-    # Quem já tem produção ou venda precisa do save() normal, que liga esses registros ao cliente novo
-    com_historico = _ja_usados(RegistroProducao, 'cpf_cnpj', todas)
-    for modelo in (Indicacao, IndicacaoRenovacao, IndicacaoEndosso):
-        com_historico |= _ja_usados(modelo, 'cpf_cliente', todas)
-    tipos = {'1': tipo_pessoa_cliente('', 'Física'), '2': tipo_pessoa_cliente('', 'Jurídica')}
-    novos = []
-    for r in registros:
-        r.enviado_em = agora
-        if principais.get(r.documento) != r.id:
-            r.envio, r.enviado_em = ClienteBanestes1.REPETIDO, None
-            _somar(resumo, 'repetidos')
-            continue
-        dados, endereco = dados_para_clientes(r)
-        cliente = buscar_cliente(r.documento, 'Física' if r.tipo == '1' else 'Jurídica') if formas[r.documento] & cadastrados else None
-        if cliente is None:
-            cliente = Cliente(cpf_cnpj=r.documento, tipo_pessoa=tipos[r.tipo], **{'nome': r.documento, **dados}, **endereco)
-            if em_massa and not formas[r.documento] & com_historico:
-                novos.append(cliente)
-            else:
-                cliente.save()
-            _somar(resumo, 'criados')
-        else:
-            anterior = substituidos.get(r.documento)
-            alterados = _completar(cliente, dados, endereco, r.enviado or (anterior.enviado if anterior else {}))
-            if cliente.tipo_pessoa_id is None and tipos[r.tipo]:
-                cliente.tipo_pessoa = tipos[r.tipo]
-                alterados.append('tipo_pessoa')
-            if alterados:
-                cliente.save(update_fields=alterados)
-            _somar(resumo, 'atualizados' if alterados else 'sem_mudanca')
-        r.envio = ClienteBanestes1.ENVIADO
-        r.enviado = {c: str(v) for c, v in {**dados, **endereco}.items() if _igual(getattr(cliente, c), v)}
-    ClienteBanestes1.objects.filter(id__in=[c.id for c in substituidos.values()]).update(envio=ClienteBanestes1.REPETIDO, enviado={})
-    Cliente.objects.bulk_create(novos, batch_size=250)
-    ClienteBanestes1.objects.bulk_update(registros, ['envio', 'enviado_em', 'enviado'], batch_size=100)
-
-
-def a_enviar(filtros):
-    consulta = ClienteBanestes1.objects.filter(envio=ClienteBanestes1.PENDENTE)
-    if filtros.get('ids'):
-        return consulta.filter(id__in=filtros['ids'])
-    return filtrar(consulta, filtros)
-
-
-def enviar(lote):
-    marcar_repetidos()
-    while True:
-        ids = list(a_enviar(lote.filtros).filter(id__gt=lote.posicao).order_by('id').values_list('id', flat=True)[:ENVIOS_POR_BLOCO])
-        if not ids:
-            return ''
-        antes = dict(lote.resumo)
-
-        def gravar(em_massa=True):                    # tudo é lido de novo aqui: o bloco pode ser repetido
-            resumo = dict(antes)
-            enviar_bloco(list(ClienteBanestes1.objects.filter(id__in=ids).order_by('id')), resumo, em_massa)
-            _somar(resumo, 'lidos', len(ids))
-            _marcar(lote, posicao=ids[-1], resumo=resumo)
-        try:
-            _gravar(gravar)
-        except IntegrityError:                        # alguém cadastrou um desses clientes neste instante
-            _gravar(lambda: gravar(em_massa=False))
-        time.sleep(0.02)                              # deixa os outros usuários gravarem entre um bloco e outro
+        def gravar():
+            ids = {id_ for id_, _, _ in parte}
+            ids |= set(ClienteBanestes1.objects.filter(documento__in=documentos, envio=ClienteBanestes1.REPETIDO).values_list('id', flat=True))
+            Cliente.objects.filter(banco__in=ids).update(banco=None, banco_situacao=Cliente.NAO_ACHOU)
+            ClienteBanestes1.objects.filter(id__in=ids).delete()
+        _gravar(gravar)
+    return len(escolhidos)
 
 
 # ---------------------------------------------------------------- Trabalhador em segundo plano
@@ -669,10 +729,16 @@ def _reservar():
 
 def processar(lote):
     try:
-        mensagem = importar(lote) if lote.tipo == LoteBanestes1.IMPORTACAO else enviar(lote)
+        if lote.tipo == LoteBanestes1.IMPORTACAO:
+            mensagem = importar(lote)
+            _gravar(pedir_cruzamento)                 # chegou dado novo do banco: atualiza Clientes Banescor
+        elif lote.tipo == LoteBanestes1.CRUZAMENTO:
+            mensagem = cruzar_todos(lote)
+        else:
+            mensagem = 'A transferência não é mais usada: agora os dados chegam pelo cruzamento.'
         status = LoteBanestes1.CONCLUIDO
     except Exception:
-        logger.exception('Banestes 1: falha no processamento %s', lote.pk)
+        logger.exception('Clientes do Banco: falha no processamento %s', lote.pk)
         status, mensagem = LoteBanestes1.ERRO, 'O processamento parou por um erro. O que já foi gravado continua; tente de novo.'
     _gravar(lambda: _marcar(lote, status=status, mensagem=mensagem, concluido_em=timezone.now()))
     if lote.caminho:                                  # o arquivo tem dados pessoais: não fica guardado
@@ -688,7 +754,7 @@ def _laco():
         while lote := _reservar():
             processar(lote)
     except Exception:
-        logger.exception('Banestes 1: trabalhador interrompido')
+        logger.exception('Clientes do Banco: trabalhador interrompido')
     finally:
         connection.close()
 

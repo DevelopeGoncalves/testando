@@ -1,4 +1,4 @@
-# Testes do card Banestes 1 (core/banestes1.py):  python manage.py test core.tests_banestes1
+# Testes do card Clientes do Banco e do cruzamento com Clientes Banescor (core/banestes1.py):  python manage.py test core.tests_banestes1
 import os
 import tempfile
 from pathlib import Path
@@ -58,11 +58,17 @@ class Banestes1Tests(TestCase):
         self.assertEqual(lote.status, 'CONCLUIDO')
         return lote
 
-    def enviar(self, **filtros):
-        lote = LoteBanestes1.objects.create(tipo='ENVIO', filtros=filtros, total=1)
+    def cruzar(self):
+        """Roda o cruzamento que a importação deixou na fila."""
+        lote = LoteBanestes1.objects.get(tipo='CRUZAMENTO', status='NA_FILA')
         banestes1.processar(lote)
-        self.assertEqual(lote.status, 'CONCLUIDO')
+        self.assertEqual(lote.status, 'CONCLUIDO', lote.mensagem)
         return lote.resumo
+
+    def antigo(self, **campos):
+        """Um cliente que já existia antes do cruzamento (sem passar pelo signal)."""
+        Cliente.objects.bulk_create([Cliente(**campos)])
+        return Cliente.objects.get(cpf_cnpj=campos['cpf_cnpj'])
 
     # --- layout e leitura
     def test_layout_soma_o_tamanho_da_linha(self):
@@ -140,71 +146,111 @@ class Banestes1Tests(TestCase):
             banestes1.processar(lote)
         self.assertEqual((ClienteBanestes1.objects.count(), lote.resumo['lidos'], lote.resumo['novos'], lote.mensagem), (5, 5, 5, ''))
 
-    # --- envio para Clientes
-    def test_envia_novo_cliente(self):
-        self.importar(pessoa(1), empresa(2))
-        self.assertEqual(self.enviar()['criados'], 2)
-        c = Cliente.objects.get(cpf_cnpj=CPF_A)
-        self.assertEqual((c.nome, c.sexo, c.rg, c.orgao_emissor, c.cep, c.numero, c.cidade, str(c.data_nascimento), c.tipo_pessoa.tipo_pessoa),
-                         ('MARIA SILVA', 'F', '1234567', 'SSP/ES', '29100-000', '10', 'VILA VELHA', '1980-02-15', 'Pessoa Física'))
-        e = Cliente.objects.get(cpf_cnpj=CNPJ_A)
-        self.assertEqual((e.porte, str(e.data_abertura), e.tipo_pessoa.tipo_pessoa), ('ME', '2010-03-10', 'Pessoa Jurídica'))
-        self.assertFalse(ClienteBanestes1.objects.exclude(envio='ENVIADO').exists())
+    # --- uma linha por CPF/CNPJ
+    def test_cpf_repetido_no_banco_aparece_uma_vez(self):
+        self.importar(pessoa(1, nome='ANTIGO', data='20250101'), pessoa(2, nome='MAIS NOVO', data='20260909', status='VE'))
+        self.assertEqual([c.nome for c in banestes1.visiveis()], ['MAIS NOVO'])
+        ClienteBanestes1.objects.update(envio='ENVIADO')         # base que já tinha usado a transferência antiga
+        self.importar(pessoa(3, nome='NOVISSIMO', data='20261001'))
+        self.assertEqual([c.nome for c in banestes1.visiveis()], ['NOVISSIMO'])
 
-    def test_nao_muda_o_que_ja_esta_preenchido_em_clientes(self):
-        Cliente.objects.create(cpf_cnpj='529.982.247-25', nome='MARIA CORRETA', cep='29000-000', logradouro='RUA CERTA')
-        self.importar(pessoa(1))
-        self.assertEqual(self.enviar()['atualizados'], 1)
-        c = Cliente.objects.get()
-        self.assertEqual((c.nome, c.logradouro, c.numero, c.email), ('MARIA CORRETA', 'RUA CERTA', '', 'MARIA@TESTE.COM'))
-
-    def test_alteracao_do_banco_atualiza_so_o_que_ninguem_mexeu(self):
-        self.importar(pessoa(1))
-        self.enviar()
-        Cliente.objects.update(email='novo@cliente.com')
-        self.importar(pessoa(1, data='20260909', c24='RUA NOVA', c49='OUTRO@BANCO.COM', c48='0988887777'))
-        self.enviar()
-        c = Cliente.objects.get()
-        self.assertEqual((c.email, c.celular, c.logradouro), ('novo@cliente.com', '27988887777', 'RUA NOVA'))
-
-    def test_cpf_repetido_envia_so_o_mais_atualizado(self):
-        self.importar(pessoa(1, nome='MAIS NOVO', data='20260909', status='VE'), pessoa(2, nome='ANTIGO', data='20250101'))
-        self.assertEqual(ClienteBanestes1.objects.get(codigo_gcb=2).envio, 'REPETIDO')
-        self.assertEqual(self.enviar()['criados'], 1)
-        self.assertEqual(Cliente.objects.get().nome, 'MAIS NOVO')
-
-    def test_cadastro_mais_novo_do_mesmo_cpf_substitui_o_que_ja_foi(self):
-        self.importar(pessoa(1, nome='ANTIGO', data='20250101'))
-        self.enviar()
-        Cliente.objects.update(email='novo@cliente.com')
-        self.importar(pessoa(2, nome='MAIS NOVO', data='20260909'))
-        self.enviar()
-        c = Cliente.objects.get()
-        self.assertEqual((c.nome, c.email), ('MAIS NOVO', 'novo@cliente.com'))
-        self.assertEqual(list(ClienteBanestes1.objects.order_by('codigo_gcb').values_list('envio', flat=True)), ['REPETIDO', 'ENVIADO'])
-
-    def test_nome_sem_letra_nao_vai(self):
-        self.importar(pessoa(1, nome='0000'))
-        self.enviar()
-        self.assertEqual(Cliente.objects.get().nome, CPF_A)
-
-    def test_cnpj_com_letras_fica_so_no_banestes(self):
-        self.importar(empresa(1, '12ABC34501DE35'))
-        self.assertEqual(ClienteBanestes1.objects.get().envio, 'COM_LETRAS')
-        self.assertEqual(self.enviar(), {})
-        self.assertFalse(Cliente.objects.exists())
-
-    def test_cliente_novo_e_ligado_a_producao_que_ja_existia(self):
+    # --- cruzamento com Clientes Banescor
+    def test_banco_atualiza_cliente_pelo_cpf_e_guarda_o_anterior(self):
+        self.antigo(cpf_cnpj=CPF_A, nome='María Silva', email='velho@x.com', cep='29000-000', logradouro='RUA VELHA', cidade='SERRA')
         registro = RegistroProducao.objects.create(cpf_cnpj=CPF_A, cliente='MARIA')
-        self.importar(pessoa(1))
-        self.enviar()
+        self.importar(pessoa(1), pessoa(2, CPF_B, 'QUEM NAO E CLIENTE'))
+        self.assertEqual(self.cruzar(), {'atualizados': 1, 'lidos': 1})
+        c = Cliente.objects.get()                                # não cria quem não é cliente Banescor
+        self.assertEqual((c.nome, c.email, c.logradouro, c.numero, c.cidade, c.celular, c.rg, str(c.data_nascimento), c.cruzamento),
+                         ('María Silva', 'MARIA@TESTE.COM', 'RUA A', '10', 'VILA VELHA', '27999991234', '1234567', '1980-02-15', 'Cruzado'))
+        self.assertEqual((c.banco_dados['antes']['email'], c.banco_dados['antes']['logradouro']), ('velho@x.com', 'RUA VELHA'))
         registro.refresh_from_db()
-        self.assertEqual(registro.cliente_cadastro, Cliente.objects.get())
+        self.assertEqual((registro.cliente_cadastro, registro.email), (c, 'MARIA@TESTE.COM'))
 
-    def test_envia_so_o_filtro(self):
-        self.importar(pessoa(1), empresa(2))
-        self.enviar(colunas={'tipo': {'valores': ['Jurídica']}})
-        self.assertEqual(Cliente.objects.get().cpf_cnpj, CNPJ_A)
+    def test_correcao_feita_aqui_so_muda_se_o_banco_mudar(self):
+        self.antigo(cpf_cnpj=CPF_A, nome='MARIA')
+        self.importar(pessoa(1))
+        self.cruzar()
+        Cliente.objects.update(email='corrigido@x.com', logradouro='RUA CERTA')
+        self.importar(pessoa(1, data='20260909', c48='0988887777'))              # o banco só mudou o celular
+        self.cruzar()
+        c = Cliente.objects.get()
+        self.assertEqual((c.email, c.logradouro, c.celular), ('corrigido@x.com', 'RUA CERTA', '27988887777'))
+        self.importar(pessoa(1, data='20261009', c48='0988887777', c49='NOVO@BANCO.COM', c24='RUA NOVA'))
+        self.cruzar()
+        c.refresh_from_db()
+        self.assertEqual((c.email, c.logradouro), ('NOVO@BANCO.COM', 'RUA NOVA'))
+        banestes1.pedir_cruzamento()
+        self.assertEqual(self.cruzar(), {'sem_mudanca': 1, 'lidos': 1})
+
+    def test_cliente_novo_ja_entra_cruzado_sem_perder_o_digitado(self):
+        self.importar(pessoa(1))
+        c = Cliente.objects.create(cpf_cnpj=CPF_A, nome='MARIA', email='digitado@x.com')
+        c.refresh_from_db()
+        self.assertEqual((c.email, c.logradouro, c.celular, c.cruzamento, c.faltando),
+                         ('digitado@x.com', 'RUA A', '27999991234', 'Cruzado', ''))
+        self.assertEqual(self.cruzar(), {'sem_mudanca': 1, 'lidos': 1})
+
+    def test_mostra_quem_nao_cruzou_e_o_que_falta(self):
+        self.importar(pessoa(1))
+        fora = Cliente.objects.create(cpf_cnpj=CPF_B, nome='JOSE')
+        trocado = Cliente.objects.create(cpf_cnpj=CPF_A, nome='PEDRO SOUZA')
+        sem = Cliente.objects.create(nome='SEM CPF')
+        empresa_ = Cliente.objects.create(cpf_cnpj=CNPJ_A, nome='EMPRESA', email='e@x.com', celular='27999990000')
+        self.assertEqual([Cliente.objects.get(id=c.id).cruzamento for c in (fora, trocado, sem, empresa_)],
+                         ['Não está no banco', 'Nome diferente no banco', 'Sem CPF/CNPJ', 'CNPJ (Receita)'])
+        self.assertEqual((fora.faltando, sem.faltando, empresa_.faltando),
+                         ('Endereço, Telefone, E-mail', 'CPF/CNPJ, Endereço, Telefone, E-mail', 'Endereço'))
+        self.assertEqual(Cliente.objects.get(id=trocado.id).logradouro, '')      # CPF de outra pessoa: nada é copiado
+        # corrigiu o nome: cruza; trocou o CPF: deixa de ser aquela pessoa
+        trocado.nome = 'MARIA SOUZA'
+        trocado.save()
+        self.assertEqual(Cliente.objects.get(id=trocado.id).cruzamento, 'Cruzado')
+        trocado.cpf_cnpj = '39053344705'
+        trocado.save()
+        self.assertEqual(Cliente.objects.get(id=trocado.id).cruzamento, 'Não está no banco')
+        # o arquivo seguinte do banco trouxe o que faltava
+        self.importar(pessoa(2, CPF_B, 'JOSE LIMA'))
+        self.cruzar()
+        fora.refresh_from_db()
+        self.assertEqual((fora.cruzamento, fora.faltando), ('Cruzado', ''))
+
+    def test_excluir_do_banco_nao_mexe_em_clientes_banescor(self):
+        self._entrar(2, 3)
+        self.importar(pessoa(1), pessoa(2, nome='ANTIGO', data='20200101'), pessoa(3, CPF_B, 'JOSE'), empresa(4))
+        Cliente.objects.create(cpf_cnpj=CPF_A, nome='MARIA')
+        self.cruzar()
+        um = {'ids': [ClienteBanestes1.objects.get(codigo_gcb=1).id]}
+        self.assertFalse(self._post('banestes1_excluir', um)['ok'])                      # editor não exclui
+        PerfilUsuario.objects.update(base_form_banestes1=3)
+        self.client.force_login(User.objects.get())
+        self.assertFalse(self._post('banestes1_excluir', {})['ok'])                      # nada marcado
+        self.assertEqual(self._post('banestes1_excluir', um), {'ok': True, 'total': 1})
+        # o repetido oculto (2) sai junto; o cliente fica com os dados
+        self.assertEqual(sorted(ClienteBanestes1.objects.values_list('codigo_gcb', flat=True)), [3, 4])
+        c = Cliente.objects.get()
+        self.assertEqual((c.logradouro, c.cruzamento), ('RUA A', 'Não está no banco'))
+        self.assertEqual(self._post('banestes1_excluir', {'todos': True, 'colunas': {'tipo': {'valores': ['Jurídica']}}})['total'], 1)
+        self.assertEqual(ClienteBanestes1.objects.get().codigo_gcb, 3)
+
+    def test_cnpj_nao_cruza(self):
+        self.antigo(cpf_cnpj=CNPJ_A, nome='EMPRESA LTDA', tipo_pessoa=TipoPessoa.objects.get(tipo_pessoa='Pessoa Jurídica'))
+        self.importar(empresa(1))
+        self.assertEqual(self.cruzar(), {'sem_cpf': 1, 'lidos': 1})
+        self.assertEqual(Cliente.objects.get().logradouro, '')
+
+    def test_quem_veio_da_transferencia_antiga_mantem_o_que_foi_corrigido(self):
+        self.importar(pessoa(1))
+        ClienteBanestes1.objects.update(envio='ENVIADO', enviado={'email': 'MARIA@TESTE.COM', 'celular': '27999991234'})
+        self.antigo(cpf_cnpj=CPF_A, nome='MARIA SILVA', email='corrigido@x.com')
+        self.cruzar()
+        self.assertEqual((Cliente.objects.get().email, Cliente.objects.get().logradouro), ('corrigido@x.com', 'RUA A'))
+
+    def test_transferencia_que_ficou_na_fila_nao_cria_clientes(self):
+        self.importar(pessoa(1))
+        lote = LoteBanestes1.objects.create(tipo='ENVIO', total=1)
+        banestes1.processar(lote)
+        self.assertEqual((lote.status, Cliente.objects.count()), ('CONCLUIDO', 0))
 
     # --- telas
     def _entrar(self, nivel, clientes=0):
@@ -241,19 +287,22 @@ class Banestes1Tests(TestCase):
             filtro = {'colunas': {'documento': {'contem': '529.982'}}}
             r = self._post('banestes1_dados', filtro)
             self.assertEqual([li['nome'] for li in r['linhas']], ['MARIA SILVA'])
-            self.assertEqual((r['total'], r['filtrados'], r['a_transferir']), (2, 1, 1))
-            self.assertEqual(self._post('banestes1_transferir', filtro), {'ok': True, 'total': 1})
-            self.assertEqual(self.client.get(reverse('banestes1_progresso')).json()['lotes'][1]['pct'], 100)
+            self.assertEqual((r['total'], r['filtrados']), (2, 1))
+            self.assertEqual(self._post('banestes1_cruzar', {}), {'ok': True})
+            lotes = self.client.get(reverse('banestes1_progresso')).json()['lotes']
+            self.assertEqual([(li['tipo'], li['pct']) for li in lotes], [('CRUZAMENTO', 0), ('IMPORTACAO', 100)])
         ficha = self.client.get(reverse('banestes1_ficha', args=[ClienteBanestes1.objects.first().id])).json()
         self.assertTrue(ficha['blocos'])
-        self.assertContains(self.client.get(reverse('base_formularios')), 'Banestes 1')
+        self.assertContains(self.client.get(reverse('base_formularios')), 'Clientes do Banco')
 
     def _post(self, rota, dados):
         return self.client.post(reverse(rota), dados, content_type='application/json').json()
 
     def test_filtros_e_ordem_dos_cabecalhos(self):
         self._entrar(1)
+        self.antigo(cpf_cnpj=CPF_A, nome='MARIA')
         self.importar(pessoa(1), empresa(2), pessoa(3, '', '0000', data='00000000', status='', c24='', c29='', c30=''))
+        self.cruzar()
 
         def nomes(ordem='', decrescente=False, **colunas):
             r = self._post('banestes1_dados', {'colunas': colunas, 'ordem': ordem, 'decrescente': decrescente})
@@ -284,7 +333,7 @@ class Banestes1Tests(TestCase):
         self._entrar(1)
         self.assertEqual(self.client.get(reverse('lista_banestes1')).status_code, 200)
         self.assertEqual(self.client.post(reverse('banestes1_enviar_parte')).status_code, 403)
-        self.assertEqual(self.client.post(reverse('banestes1_transferir')).status_code, 403)
+        self.assertEqual(self.client.post(reverse('banestes1_cruzar')).status_code, 403)
         PerfilUsuario.objects.update(base_form_banestes1=0)
         self.client.force_login(User.objects.get())
         self.assertEqual(self.client.get(reverse('lista_banestes1')).status_code, 302)

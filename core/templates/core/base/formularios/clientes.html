@@ -1,6 +1,6 @@
 {% extends 'core/layout.html' %}
 
-{% block title %}Clientes{% endblock %}
+{% block title %}Clientes Banescor{% endblock %}
 
 {% block breadcrumb %}
     <span style="font-size: 1rem; font-weight: normal;">
@@ -8,7 +8,7 @@
         <span class="text-primary text-decoration-none">/</span> 
         <a href="{% url 'base_formularios' %}" class="text-primary text-decoration-none">Formulários</a> 
         <span class="text-primary text-decoration-none">/</span> 
-        <span class="text-primary text-decoration-none">Clientes</span>
+        <span class="text-primary text-decoration-none">Clientes Banescor</span>
     </span>
 {% endblock %}
 
@@ -18,6 +18,8 @@
     {# existente (mesmo padrao de campo travado usado nas fichas de Vendas) - o #}
     {# valor continua sendo enviado no salvamento, so nao da pra clicar/trocar. #}
     #id_tipo_pessoa.campo-travado { background-color: #f3f4f6; pointer-events: none; }
+    #filtro-cruzamento .btn.active { background-color: var(--brand-blue-card) !important; color: #fff !important; }
+    #tabela-clientes th:nth-child(3) { min-width: 200px; }
     #modalCliente .cli-bloco { border: 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: .75rem; }
     #modalCliente .cli-bloco .card-body { padding: .75rem 1rem; }
     #modalCliente .cli-titulo { color: #0d6efd; font-weight: 700; margin-bottom: .5rem; }
@@ -25,9 +27,18 @@
 </style>
 <div id="tela-clientes">
     <div id="lista-clientes">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <h4 class="m-0"><i class="fas fa-users"></i> Clientes</h4>
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+            <h4 class="m-0"><i class="fas fa-users"></i> Clientes Banescor</h4>
             <div>
+                <div class="btn-group me-1" id="filtro-cruzamento" role="group" aria-label="Filtrar pelo cruzamento com o banco">
+                    <button type="button" class="btn btn-outline-primary active" data-filtro="" onclick="filtrarCruzamento('')">Todos</button>
+                    <button type="button" class="btn btn-outline-primary" data-filtro="cruzado" onclick="filtrarCruzamento('cruzado')">Cruzados</button>
+                    <button type="button" class="btn btn-outline-primary" data-filtro="sem" onclick="filtrarCruzamento('sem')" title="CPF que não está em Clientes do Banco, com nome diferente lá, ou cliente sem CPF">Não cruzados</button>
+                    <button type="button" class="btn btn-outline-primary" data-filtro="falta" onclick="filtrarCruzamento('falta')" title="Clientes sem CPF/CNPJ, endereço, telefone ou e-mail">Faltando dados</button>
+                </div>
+                {% if pode_cruzar %}
+                <button class="btn btn-warning text-dark me-1" id="btn-cruzar" onclick="cruzarComBanco()" title="Busca pelo CPF os dados atualizados em Clientes do Banco. Também roda sozinho a cada arquivo importado."><i class="fas fa-random"></i> <span>Cruzar com o banco</span></button>
+                {% endif %}
                 
                 <button id="btn-limpar-filtros" class="btn btn-outline-primary me-1" onclick="limparFiltros()" style="display:none;">
                     <i class="fas fa-filter"></i> Limpar Filtros
@@ -38,7 +49,7 @@
                 {% endif %}
 
                 {% if request.user.is_superuser or request.user.perfil.base_form_clientes > 2 %}
-                <button class="btn btn-success me-1" onclick="exportarCSV('clientes.csv')"><i class="fas fa-file-csv"></i> Exportar</button> 
+                <button class="btn btn-success me-1" onclick="exportarCSV('clientes_banescor.csv')"><i class="fas fa-file-csv"></i> Exportar</button> 
                 {% endif %}
 
                 {% if request.user.is_superuser or request.user.perfil.base_form_clientes > 1 %}
@@ -58,6 +69,8 @@
                             <th width="2%" class="text-center"><input type="checkbox" class="chk-delete" onclick="toggleDeleteAll(this)"></th>
                             <th class="text-center">CPF/CNPJ</th>
                             <th class="text-start">Nome / Razão social</th>
+                            <th class="text-center">Cruzamento</th>
+                            <th class="text-start">Faltando</th>
                             <th class="text-start">Logradouro</th>
                             <th class="text-center">Número</th>
                             <th class="text-start">Complemento</th>
@@ -74,7 +87,7 @@
                     <tbody>
                         {# Linha enxuta de propósito: são milhares. Os dados do pop-up vêm do servidor em editarCliente(). #}
                         {% for c in clientes %}<tr{% if pode_editar_cliente %} class="tr-clickable" ondblclick="editarCliente(this)"{% endif %} data-id="{{ c.id }}">
-<td class="text-center" onclick="event.stopPropagation()"><input type="checkbox" name="ids_excluir" value="{{ c.id }}" class="chk-delete chk-row"></td><td class="text-center">{{ c.documento_formatado|default:'-' }}</td><td class="text-start">{{ c.nome }}</td><td class="text-start">{{ c.logradouro|default:'-' }}</td><td class="text-center">{{ c.numero|default:'-' }}</td><td class="text-start">{{ c.complemento|default:'-' }}</td><td class="text-start">{{ c.bairro|default:'-' }}</td><td class="text-center">{{ c.cep|default:'-' }}</td><td class="text-start">{{ c.cidade|default:'-' }}</td><td class="text-center">{{ c.uf|default:'-' }}</td><td class="text-center">{{ c.codigo_municipio_ibge|default:'-' }}</td><td class="text-center">{{ c.situacao_cadastral|default:'-' }}</td><td class="text-center">{{ c.celular|default:'-' }}</td><td class="text-start">{{ c.email|default:'-' }}</td></tr>
+<td class="text-center" onclick="event.stopPropagation()"><input type="checkbox" name="ids_excluir" value="{{ c.id }}" class="chk-delete chk-row"></td><td class="text-center">{{ c.documento_formatado|default:'-' }}</td><td class="text-start">{{ c.nome }}</td><td class="text-center">{{ c.cruzamento }}</td><td class="text-start">{{ c.faltando|default:'-' }}</td><td class="text-start">{{ c.logradouro|default:'-' }}</td><td class="text-center">{{ c.numero|default:'-' }}</td><td class="text-start">{{ c.complemento|default:'-' }}</td><td class="text-start">{{ c.bairro|default:'-' }}</td><td class="text-center">{{ c.cep|default:'-' }}</td><td class="text-start">{{ c.cidade|default:'-' }}</td><td class="text-center">{{ c.uf|default:'-' }}</td><td class="text-center">{{ c.codigo_municipio_ibge|default:'-' }}</td><td class="text-center">{{ c.situacao_cadastral|default:'-' }}</td><td class="text-center">{{ c.celular|default:'-' }}</td><td class="text-start">{{ c.email|default:'-' }}</td></tr>
 {% endfor %}
                     </tbody>
                 </table>
@@ -105,6 +118,11 @@
                             </div>
                             {% endif %}
 
+                            <div class="alert alert-info py-2 small" id="cli-banco" style="display:none;">
+                                <div class="d-flex justify-content-between align-items-center"><span id="cli-banco-texto"></span>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" id="cli-banco-ficha">Ver ficha do banco</button></div>
+                                <div id="cli-banco-antes" class="text-muted"></div>
+                            </div>
                             <div class="card cli-bloco"><div class="card-body">
                                 <h6 class="cli-titulo"><i class="fas fa-id-card"></i> Identificação</h6>
                                 <div class="row g-2">
@@ -152,8 +170,15 @@
 {% endblock %}
 
 {% block scripts %}
+{% include 'core/base/formularios/_ficha_banco.html' %}
 <script>
     $(document).ready(function() { 
+        $.fn.dataTable.ext.search.push(function (settings, dados) {
+            if (settings.nTable.id !== 'tabela-clientes' || !filtroCruzamento) return true;
+            var situacao = dados[COL_CRUZAMENTO], falta = dados[COL_CRUZAMENTO + 1];
+            if (filtroCruzamento === 'falta') return falta !== '-';
+            return filtroCruzamento === 'cruzado' ? situacao === 'Cruzado' : situacao !== 'Cruzado' && situacao !== 'CNPJ (Receita)';
+        });
         iniciarTabelaExcel('tabela-clientes'); 
         
         {% if form_cliente.errors %}
@@ -253,7 +278,49 @@
             modalClienteObj.hide();
             $('#cliente_id_hidden').val('');
             $('#modalCliente .alert-danger').hide();
+            mostrarBanco(null);
         }
+    }
+
+    // ---- Cruzamento com Clientes do Banco
+    var filtroCruzamento = '', COL_CRUZAMENTO = 3;        // posição da coluna "Cruzamento" na tabela
+    function filtrarCruzamento(filtro) {
+        filtroCruzamento = filtro;
+        document.querySelectorAll('#filtro-cruzamento .btn').forEach(function (b) { b.classList.toggle('active', b.dataset.filtro === filtro); });
+        if (tableInstance) tableInstance.draw();
+    }
+    function cruzarComBanco() {
+        confirmarElegante('Cruzar todos os clientes com CPF com o card Clientes do Banco? O que o banco tiver de mais novo (endereço, telefone, e-mail...) substitui o que está aqui; o valor anterior fica guardado na ficha do cliente. CNPJ não muda.', function () {
+            fetch("{% url 'banestes1_cruzar' %}", { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' } })
+                .then(function (r) { return r.json(); }).then(function (d) {
+                    if (!d.ok) { avisoElegante(d.erro || 'Não foi possível cruzar.', 'Cruzar com o banco'); return; }
+                    acompanharCruzamento();
+                }).catch(function () { avisoElegante('Falha de conexão.', 'Cruzar com o banco'); });
+        }, { titulo: 'Cruzar com o banco', textoConfirmar: 'Sim, cruzar' });
+    }
+    function acompanharCruzamento() {
+        var btn = document.getElementById('btn-cruzar'), rotulo = btn.querySelector('span');
+        btn.disabled = true;
+        fetch("{% url 'banestes1_progresso' %}").then(function (r) { return r.json(); }).then(function (d) {
+            var lote = d.lotes.filter(function (l) { return l.tipo === 'CRUZAMENTO'; })[0];
+            if (d.ativo) {
+                rotulo.textContent = 'Cruzando... ' + (lote ? lote.pct + '%' : '');
+                setTimeout(acompanharCruzamento, 2000);
+                return;
+            }
+            document.getElementById('modalAvisoGlobal').addEventListener('hidden.bs.modal', function () { location.reload(); }, { once: true });
+            avisoElegante(lote.status === 'ERRO' ? lote.mensagem : lote.contagens.map(function (c) { return Number(c[1]).toLocaleString('pt-BR') + ' ' + c[0]; }).join('; ') + '.', 'Cruzamento concluído');
+        }).catch(function () { setTimeout(acompanharCruzamento, 5000); });
+    }
+    function mostrarBanco(b) {
+        var caixa = document.getElementById('cli-banco');
+        caixa.style.display = b && b.situacao ? '' : 'none';
+        if (!b || !b.situacao) return;
+        document.getElementById('cli-banco-texto').textContent = 'Clientes do Banco: ' + b.situacao + (b.em ? ' (dados recebidos em ' + b.em + ')' : '');
+        var ficha = document.getElementById('cli-banco-ficha');
+        ficha.style.display = b.ficha ? '' : 'none';
+        ficha.onclick = function () { abrirFichaBanco(b.ficha); };
+        document.getElementById('cli-banco-antes').textContent = b.antes.length ? 'Antes do banco atualizar: ' + b.antes.join(' | ') : '';
     }
 
     // Os dados do cliente são pedidos ao servidor na hora de abrir (a lista traz só o que aparece na tela).
@@ -269,6 +336,7 @@
     }
 
     function abrirCliente(id, dados) {
+        mostrarBanco(dados._banco);
         $('#cliente_id_hidden').val(id);
         Object.keys(dados).forEach(function (campo) { $('#id_' + campo).val(dados[campo]); });
 

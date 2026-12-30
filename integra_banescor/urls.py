@@ -84,7 +84,8 @@ urlpatterns = [
     path('banestes-1/valores/', views_banestes1.banestes1_valores, name='banestes1_valores'),
     path('banestes-1/enviar-parte/', views_banestes1.banestes1_enviar_parte, name='banestes1_enviar_parte'),
     path('banestes-1/progresso/', views_banestes1.banestes1_progresso, name='banestes1_progresso'),
-    path('banestes-1/transferir/', views_banestes1.banestes1_transferir, name='banestes1_transferir'),
+    path('banestes-1/excluir/', views_banestes1.banestes1_excluir, name='banestes1_excluir'),
+    path('banestes-1/cruzar/', views_banestes1.banestes1_cruzar, name='banestes1_cruzar'),
     path('banestes-1/<int:cliente_id>/', views_banestes1.banestes1_ficha, name='banestes1_ficha'),
     path('clientes/consultar-cnpj/', views_base_formularios.consultar_cnpj_cliente, name='consultar_cnpj_cliente'),
     

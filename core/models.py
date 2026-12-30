@@ -154,6 +154,16 @@ class Cliente(models.Model):
     # Vem da Consulta CNPJ (Receita); não é digitado na ficha
     situacao_cadastral = models.CharField("Situação cadastral", max_length=40, blank=True, default='')
 
+    # --- Cruzamento com o card Clientes do Banco, pelo CPF (ver "Cruzamento" em core/banestes1.py) ---
+    CRUZADO, NAO_ACHOU, NOME_DIFERENTE = 'CRUZADO', 'NAO_ACHOU', 'NOME'
+    BANCO_CHOICES = [(CRUZADO, 'Cruzado'), (NAO_ACHOU, 'Não está no banco'), (NOME_DIFERENTE, 'Nome diferente no banco')]
+    banco = models.ForeignKey('ClienteBanestes1', on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+                              related_name='clientes_banescor', verbose_name="Cadastro no banco")
+    banco_situacao = models.CharField("Cruzamento", max_length=10, choices=BANCO_CHOICES, blank=True, default='', editable=False)
+    banco_em = models.DateTimeField("Dados do banco recebidos em", null=True, blank=True, editable=False)
+    # {'visto': o que o banco informava no último cruzamento, 'antes': o que o banco substituiu aqui}
+    banco_dados = models.JSONField(default=dict, blank=True, editable=False)
+
     def __str__(self): 
         return self.nome
 
@@ -166,6 +176,21 @@ class Cliente(models.Model):
         if len(d) == 14:
             return f'{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}'
         return self.cpf_cnpj or ''
+
+    @property
+    def cruzamento(self):
+        """Como está o cruzamento com Clientes do Banco (só CPF: o CNPJ vem da Receita)."""
+        digitos = ''.join(ch for ch in (self.cpf_cnpj or '') if ch.isdigit())
+        if not digitos:
+            return 'Sem CPF/CNPJ'
+        return self.get_banco_situacao_display() or ('CNPJ (Receita)' if len(digitos) > 11 else 'Ainda não cruzado')
+
+    @property
+    def faltando(self):
+        """O que ainda falta no cadastro, para completar."""
+        falta = [nome for nome, tem in (('CPF/CNPJ', self.cpf_cnpj), ('Endereço', self.logradouro and self.cidade),
+                                        ('Telefone', self.celular or self.telefone), ('E-mail', self.email)) if not tem]
+        return ', '.join(falta)
 
 # TABELAS DE HIERARQUIA E AGRUPAMENTO
 
@@ -1477,11 +1502,12 @@ class ConsultaCnpj(models.Model):
         return f'{c[:2]}.{c[2:5]}.{c[5:8]}/{c[8:12]}-{c[12:]}' if len(c) == 14 else c
 
 
-# --- BANESTES 1: base de clientes do banco, lida do arquivo do sistema GCB (ver core/banestes1.py) ---
+# --- CLIENTES DO BANCO (Banestes 1): base de clientes do banco, lida do arquivo do sistema GCB (ver core/banestes1.py) ---
 class LoteBanestes1(models.Model):
-    """Um trabalho em segundo plano: a leitura de um arquivo ou o envio de clientes para o card Clientes."""
-    IMPORTACAO, ENVIO = 'IMPORTACAO', 'ENVIO'
-    TIPOS = [(IMPORTACAO, 'Importação de arquivo'), (ENVIO, 'Envio para Clientes')]
+    """Um trabalho em segundo plano: a leitura de um arquivo ou o cruzamento com Clientes Banescor.
+    (ENVIO é a transferência antiga, que não existe mais: fica só no histórico.)"""
+    IMPORTACAO, ENVIO, CRUZAMENTO = 'IMPORTACAO', 'ENVIO', 'CRUZAMENTO'
+    TIPOS = [(IMPORTACAO, 'Importação de arquivo'), (ENVIO, 'Envio para Clientes'), (CRUZAMENTO, 'Cruzamento com Clientes Banescor')]
     NA_FILA, PROCESSANDO, CONCLUIDO, ERRO = 'NA_FILA', 'PROCESSANDO', 'CONCLUIDO', 'ERRO'
     STATUS_CHOICES = [(NA_FILA, 'Na fila'), (PROCESSANDO, 'Processando'), (CONCLUIDO, 'Concluído'), (ERRO, 'Erro')]
 
@@ -1515,7 +1541,7 @@ class ClienteBanestes1(models.Model):
     cadastros sem CPF. As colunas são o que a tela lista, filtra e envia; TODOS os campos do layout
     ficam em `linhas` (as linhas originais do arquivo, compactadas) e são lidos na hora de abrir a ficha."""
     PENDENTE, ENVIADO, REPETIDO, SEM_DOC, COM_LETRAS = 'PENDENTE', 'ENVIADO', 'REPETIDO', 'SEM_DOC', 'COM_LETRAS'
-    ENVIO_CHOICES = [(PENDENTE, 'A transferir'), (ENVIADO, 'Transferido'), (REPETIDO, 'CPF/CNPJ repetido'),
+    ENVIO_CHOICES = [(PENDENTE, 'Vale para o CPF/CNPJ'), (ENVIADO, 'Transferido (antigo)'), (REPETIDO, 'CPF/CNPJ repetido'),
                      (SEM_DOC, 'Sem CPF/CNPJ válido'), (COM_LETRAS, 'CNPJ com letras')]
     NOVO, ALTERADO = 'NOVO', 'ALTERADO'
 
@@ -1535,17 +1561,17 @@ class ClienteBanestes1(models.Model):
     novidade = models.CharField("Na última importação", max_length=8, default=NOVO)
     lote = models.ForeignKey(LoteBanestes1, on_delete=models.SET_NULL, null=True, blank=True, related_name='clientes')
     atualizado_em = models.DateTimeField("Atualizado em", null=True, blank=True)
-    envio = models.CharField("Envio para Clientes", max_length=10, choices=ENVIO_CHOICES, default=PENDENTE, db_index=True)
+    envio = models.CharField("Situação do CPF/CNPJ", max_length=10, choices=ENVIO_CHOICES, default=PENDENTE, db_index=True)
     enviado_em = models.DateTimeField("Enviado para Clientes em", null=True, blank=True)
-    # O que foi gravado em Clientes: se lá continua igual, uma alteração do banco pode atualizar
+    # Da transferência antiga: o que foi gravado em Clientes (o 1º cruzamento usa para saber o que veio do banco)
     enviado = models.JSONField(default=dict, blank=True)
     assinatura = models.CharField(max_length=40, blank=True, default='')
     linhas = models.BinaryField(default=b'')
 
     class Meta:
         ordering = ['nome', 'id']
-        verbose_name = "Cliente Banestes 1"
-        verbose_name_plural = "Clientes Banestes 1"
+        verbose_name = "Cliente do Banco"
+        verbose_name_plural = "Clientes do Banco"
 
     def __str__(self):
         return self.nome

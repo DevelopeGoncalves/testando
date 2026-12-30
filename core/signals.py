@@ -6,7 +6,7 @@ from django.dispatch import receiver
 from django.db.models.signals import post_delete, post_save
 from decimal import Decimal
 from .models import AcompanhamentoEmissao, Cliente, RegistroProducao, FinanceiroHabitacional
-from .clientes_sync import propagar_para_registros, propagar_para_indicacoes
+from .banestes1 import cruzar_ao_salvar, espelhar
 
 @receiver(user_logged_in)
 def funcao_ao_logar(request, user, **kwargs):
@@ -21,9 +21,11 @@ def funcao_ao_deslogar(request, user, **kwargs):
 # de producao do Odonto/Habitacional e para a ficha de Vendas (Novo, Base Novo,
 # Renovação, Endosso) ligados aquele cliente.
 @receiver(post_save, sender=Cliente)
-def espelhar_cliente_nos_registros(sender, instance, **kwargs):
-    propagar_para_registros(instance)
-    propagar_para_indicacoes(instance)
+def espelhar_cliente_nos_registros(sender, instance, created, raw=False, update_fields=None, **kwargs):
+    # Cliente novo (ou que ainda não cruzou): completa com os dados do card Clientes do Banco, pelo CPF
+    if not raw and (created or update_fields is None or {'cpf_cnpj', 'nome'} & set(update_fields)):
+        cruzar_ao_salvar(instance, created)
+    espelhar(instance)
 
 
 @receiver(post_save, sender=RegistroProducao)

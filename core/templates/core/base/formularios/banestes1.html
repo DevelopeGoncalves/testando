@@ -1,7 +1,7 @@
 {% extends 'core/layout.html' %}
 {% load formatos %}
 
-{% block title %}Banestes 1{% endblock %}
+{% block title %}Clientes do Banco{% endblock %}
 
 {% block breadcrumb %}
     <span style="font-size: 1rem; font-weight: normal;">
@@ -9,7 +9,7 @@
         <span class="text-primary text-decoration-none">/</span>
         <a href="{% url 'base_formularios' %}" class="text-primary text-decoration-none">Formulários</a>
         <span class="text-primary text-decoration-none">/</span>
-        <span class="text-primary text-decoration-none">Banestes 1</span>
+        <span class="text-primary text-decoration-none">Clientes do Banco</span>
     </span>
 {% endblock %}
 
@@ -20,7 +20,7 @@
     #filtro-documento .btn.active { background-color: var(--brand-blue-card) !important; color: #fff !important; }
 </style>
 <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-    <h4 class="m-0"><i class="fas fa-university"></i> Banestes 1</h4>
+    <h4 class="m-0"><i class="fas fa-university"></i> Clientes do Banco</h4>
     <div>
         <div class="btn-group me-1" id="filtro-documento" role="group" aria-label="Filtrar CPF ou CNPJ">
             <button type="button" class="btn btn-outline-primary" data-tipo="" onclick="filtrarDocumento('')">Todos</button>
@@ -28,20 +28,18 @@
             <button type="button" class="btn btn-outline-primary" data-tipo="Jurídica" onclick="filtrarDocumento('Jurídica')">CNPJ</button>
         </div>
         <button id="btn-limpar-filtros" class="btn btn-outline-primary me-1" onclick="limparFiltros()" style="display:none;"><i class="fas fa-filter"></i> Limpar Filtros</button>
-        <button class="btn btn-outline-secondary me-1" onclick="abrirAndamento()"><i class="fas fa-tasks"></i> Andamento</button>
         {% if pode_editar %}
         <button class="btn btn-success me-1" data-bs-toggle="modal" data-bs-target="#modalImportar"><i class="fas fa-file-import"></i> Anexar arquivo</button>
         {% endif %}
-        {% if pode_transferir %}
-        <button class="btn btn-primary" id="btn-transferir" onclick="transferir()" disabled
-            title="Marque linhas para enviar só elas. Sem nada marcado, envia todos os do filtro que estão &quot;A transferir&quot;."><i class="fas fa-share-square"></i> <span id="rotulo-transferir">Transferir para Clientes ({{ a_transferir|milhar }})</span></button>
+        {% if pode_excluir %}
+        <button class="btn btn-danger" onclick="excluir()"><i class="fas fa-trash-alt"></i> <span id="rotulo-excluir">Excluir</span></button>
         {% endif %}
     </div>
 </div>
 
 <div class="mb-2 small text-muted">
     <span class="badge bg-primary">{{ total|milhar }} clientes na base</span>
-    {% for nome, qtd in por_envio %}{% if qtd %}<span class="badge bg-secondary">{{ nome }}: {{ qtd|milhar }}</span>
+    {% for nome, qtd in contagens %}{% if qtd %}<span class="badge bg-secondary">{{ qtd|milhar }} {{ nome }}</span>
     {% endif %}{% endfor %}
 </div>
 
@@ -56,7 +54,7 @@
         <thead class="table-light">
             <tr>
                 {# Mesma ordem de COLUNAS em core/banestes1.py #}
-                <th width="2%" class="text-center">{% if pode_transferir %}<input type="checkbox" id="marcar-todos" class="chk-delete" aria-label="Marcar a página">{% endif %}</th>
+                <th width="2%" class="text-center">{% if pode_excluir %}<input type="checkbox" id="marcar-todos" class="chk-delete" aria-label="Marcar todos" title="Marcar todos os do filtro, em todas as páginas">{% endif %}</th>
                 <th class="text-center">Cód. GCB</th>
                 <th class="text-center">CPF/CNPJ</th>
                 <th class="text-center">Tipo</th>
@@ -70,7 +68,7 @@
                 <th class="text-center">Status no banco</th>
                 <th class="text-center">Última manutenção</th>
                 <th class="text-center">Última importação</th>
-                <th class="text-center">Envio para Clientes</th>
+                <th class="text-center">Clientes Banescor</th>
             </tr>
         </thead>
         <tbody></tbody>
@@ -84,7 +82,7 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
         <div class="modal-body">
             <p class="small text-muted mb-2">Escolha o arquivo como veio do banco (final <strong>.TGCBIEIBKA</strong>), sem abrir nem converter. Serve o da base completa (99999999...) e os de alterações (com a data no nome).
-                Cliente novo é cadastrado e quem mudou é atualizado, sem duplicar.</p>
+                Cliente novo é cadastrado e quem mudou é atualizado, sem repetir CPF nem CNPJ. No fim, os dados são cruzados com <strong>Clientes Banescor</strong>.</p>
             <input type="file" class="form-control" id="arquivo-banestes">
             <div class="text-danger small mt-2" id="erro-importar"></div>
             <div id="envio-arquivo" class="mt-3" style="display:none;">
@@ -108,24 +106,15 @@
         <div class="modal-body" id="lista-lotes"></div>
     </div></div>
 </div>
-
-<div class="modal fade" id="modalFicha" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
-        <div class="modal-header"><div><h5 class="modal-title fw-bold text-dark" id="ficha-nome"></h5><span class="small text-muted" id="ficha-documento"></span></div>
-            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
-        <div class="modal-body" id="ficha-corpo"></div>
-    </div></div>
-</div>
 {% endblock %}
 
 {% block scripts %}
+{% include 'core/base/formularios/_ficha_banco.html' %}
 <script>
     var CSRF = '{{ csrf_token }}';
-    var A_TRANSFERIR = 0, SELECIONADOS = new Set();
     var COLUNAS = [{% for c in colunas %}'{{ c }}'{% if not forloop.last %}, {% endif %}{% endfor %}];
+    var MARCADOS = new Set(), TODOS = false, NO_FILTRO = 0, FILTRO = '{}';       // para excluir
     function milhar(n) { return Number(n || 0).toLocaleString('pt-BR'); }
-    function criar(tag, classe, texto) { var e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
-    function abrirModal(id) { bootstrap.Modal.getOrCreateInstance(document.getElementById(id)).show(); }
 
     // ---- Tabela no padrão das outras telas, com as linhas buscadas no servidor (são mais de 100 mil).
     // O filtro de cada coluna fica guardado no próprio DataTables, em JSON:
@@ -144,7 +133,6 @@
     var COLUNA_TIPO = COLUNAS.indexOf('tipo') + 1;
     function filtrarDocumento(tipo) {
         if (!tableInstance) return;
-        SELECIONADOS.clear();
         tableInstance.column(COLUNA_TIPO).search(tipo ? JSON.stringify({ valores: [tipo] }) : '', false, false).draw();
         verificarEstadoFiltros();
         salvarFiltrosTabela();
@@ -169,21 +157,21 @@
                 pedir("{% url 'banestes1_dados' %}", { inicio: pedido.start, colunas: colunas,
                     ordem: ordem ? COLUNAS[ordem.column - 1] : '', decrescente: !!ordem && ordem.dir === 'desc' }).then(function (d) {
                     if (d.erro) throw new Error(d.erro);
-                    A_TRANSFERIR = d.a_transferir;
+                    var filtro = JSON.stringify(colunas);           // mudou o filtro: começa a marcação de novo
+                    if (filtro !== FILTRO) { FILTRO = filtro; limparMarcados(); }
+                    NO_FILTRO = d.filtrados;
                     responder({ draw: pedido.draw, data: d.linhas, recordsTotal: d.total, recordsFiltered: d.filtrados });
-                }).catch(function () { avisoElegante('Não foi possível carregar a lista. Atualize a página.', 'Banestes 1'); });
+                }).catch(function () { avisoElegante('Não foi possível carregar a lista. Atualize a página.', 'Clientes do Banco'); });
             },
-            columns: [{ data: 'id', className: 'text-center', render: function (id, tipo, linha) {
-                return {% if pode_transferir %}'<input type="checkbox" class="chk-cliente chk-delete" aria-label="Marcar" value="' + Number(id) + '"' +
-                    (linha.pendente ? (SELECIONADOS.has(id) ? ' checked' : '') : ' disabled') + '>'{% else %}''{% endif %};
+            columns: [{ data: 'id', className: 'text-center', render: function (id) {
+                return {% if pode_excluir %}'<input type="checkbox" class="chk-cliente chk-delete" aria-label="Marcar" value="' + Number(id) + '"' + (TODOS || MARCADOS.has(id) ? ' checked' : '') + '>'{% else %}''{% endif %};
             } }].concat(COLUNAS.map(function (nome) {
                 return { data: nome, render: texto, className: aEsquerda.indexOf(nome) > -1 ? 'text-start' : 'text-center' };
             })),
             createdRow: function (tr, linha) { tr.dataset.id = linha.id; tr.classList.add('tr-clickable'); tr.title = 'Clique duas vezes para ver a ficha completa'; },
             drawCallback: function () {
                 pintarCabecalhos(this.api());
-                var todos = document.getElementById('marcar-todos'); if (todos) todos.checked = false;
-                atualizarBotao();
+                mostrarMarcados();
             }
         } });
     });
@@ -244,7 +232,6 @@
             filtro = { valores: pegar(true) };
         }
         clearTimeout(esperaBusca); pedidoLista++;
-        SELECIONADOS.clear();
         tableInstance.column(indice).search(filtro ? JSON.stringify(filtro) : '', false, false).draw();
         $('[data-bs-toggle="dropdown"]').dropdown('hide');
         verificarEstadoFiltros();
@@ -255,57 +242,38 @@
     document.querySelector('#tabela-banestes1').addEventListener('dblclick', function (e) {
         var tr = e.target.closest('tr[data-id]');
         if (!tr || e.target.closest('input')) return;
-        fetch("{% url 'lista_banestes1' %}" + tr.dataset.id + '/').then(function (r) { return r.json(); }).then(function (d) {
-            if (!d.ok) { avisoElegante(d.erro || 'Não foi possível abrir.', 'Banestes 1'); return; }
-            document.getElementById('ficha-nome').textContent = d.nome || '(sem nome)';
-            document.getElementById('ficha-documento').textContent = d.documento || 'Sem CPF/CNPJ';
-            var corpo = document.getElementById('ficha-corpo'); corpo.innerHTML = '';
-            d.blocos.forEach(function (b) {
-                corpo.appendChild(criar('h6', 'fw-bold text-primary border-bottom pb-1 mt-3', b.titulo + (b.itens.length > 1 ? ' (' + b.itens.length + ')' : '')));
-                b.itens.forEach(function (campos) {
-                    var linha = criar('div', 'row g-2 mb-2 pb-2' + (b.itens.length > 1 ? ' border-bottom' : ''));
-                    if (!campos.length) linha.appendChild(criar('div', 'col-12 small text-muted', 'Nenhum campo preenchido.'));
-                    campos.forEach(function (c) {
-                        var col = criar('div', 'col-lg-3 col-md-4 col-6');
-                        col.appendChild(criar('div', 'text-muted', c.campo)).style.fontSize = '0.72rem';
-                        col.appendChild(criar('div', 'small text-dark text-break', c.valor));
-                        linha.appendChild(col);
-                    });
-                    corpo.appendChild(linha);
-                });
-            });
-            abrirModal('modalFicha');
-        }).catch(function () { avisoElegante('Falha de conexão.', 'Banestes 1'); });
+        abrirFichaBanco(tr.dataset.id);
     });
 
-    // ---- Transferir para Clientes
-    function atualizarBotao() {
-        var btn = document.getElementById('btn-transferir'); if (!btn) return;
-        var n = SELECIONADOS.size;
-        document.getElementById('rotulo-transferir').textContent = n ? 'Transferir selecionados (' + milhar(n) + ')' : 'Transferir para Clientes (' + milhar(A_TRANSFERIR) + ')';
-        btn.disabled = !n && !A_TRANSFERIR;
+    // ---- Excluir (as marcações valem também ao mudar de página)
+    function limparMarcados() { MARCADOS.clear(); TODOS = false; var t = document.getElementById('marcar-todos'); if (t) t.checked = false; }
+    function mostrarMarcados() {
+        var rotulo = document.getElementById('rotulo-excluir'), n = TODOS ? NO_FILTRO : MARCADOS.size;
+        if (rotulo) rotulo.textContent = 'Excluir' + (n ? ' (' + milhar(n) + ')' : '');
     }
-    // As marcações valem também ao mudar de página
     document.addEventListener('change', function (e) {
-        var todos = e.target.id === 'marcar-todos';
-        if (!todos && !e.target.classList.contains('chk-cliente')) return;
-        (todos ? document.querySelectorAll('.chk-cliente:not(:disabled)') : [e.target]).forEach(function (c) {
-            if (todos) c.checked = e.target.checked;
-            SELECIONADOS[c.checked ? 'add' : 'delete'](Number(c.value));
-        });
-        atualizarBotao();
+        var caixas = Array.from(document.querySelectorAll('.chk-cliente'));
+        if (e.target.id === 'marcar-todos') {
+            MARCADOS.clear(); TODOS = e.target.checked;
+            caixas.forEach(function (c) { c.checked = TODOS; });
+        } else if (e.target.classList.contains('chk-cliente')) {
+            if (TODOS) {                         // desmarcou um: ficam só os outros desta página
+                limparMarcados();
+                caixas.forEach(function (c) { if (c.checked) MARCADOS.add(Number(c.value)); });
+            }
+            MARCADOS[e.target.checked ? 'add' : 'delete'](Number(e.target.value));
+        } else return;
+        mostrarMarcados();
     });
-    function transferir() {
-        var ids = Array.from(SELECIONADOS), qtd = ids.length || A_TRANSFERIR, colunas = filtrosAtuais();
-        var msg = 'Transferir ' + milhar(qtd) + ' cliente(s) ' + (ids.length ? 'selecionado(s)' : (Object.keys(colunas).length ? 'do filtro atual' : 'da base Banestes 1')) + ' para o card Clientes? ' +
-            'O CPF/CNPJ é a chave: não repete, e se o banco tiver mais de um cadastro do mesmo vai só o mais atualizado. Quem ainda não existe é cadastrado. Quem já existe só recebe o que está em branco: o que foi preenchido em Clientes não muda.';
-        if (qtd > 10000) msg += ' ATENÇÃO: a tela Clientes carrega todos os cadastros de uma vez e vai ficar muito lenta com essa quantidade.';
-        confirmarElegante(msg, function () {
-            pedir("{% url 'banestes1_transferir' %}", ids.length ? { ids: ids } : { colunas: colunas }).then(function (d) {
-                    if (!d.ok) { avisoElegante(d.erro || 'Não foi possível transferir.', 'Transferir para Clientes'); return; }
-                    SELECIONADOS.clear(); abrirAndamento();
-                }).catch(function () { avisoElegante('Falha de conexão.', 'Transferir para Clientes'); });
-        }, { titulo: 'Transferir para Clientes', textoConfirmar: 'Sim, transferir', corBotao: 'primary' });
+    function excluir() {
+        var qtd = TODOS ? NO_FILTRO : MARCADOS.size;
+        if (!qtd) { avisoElegante('Marque os clientes que quer excluir. A caixinha do topo marca todos os do filtro.', 'Excluir'); return; }
+        confirmarElegante('Excluir ' + milhar(qtd) + ' cliente(s) do card Clientes do Banco? Esta ação não pode ser desfeita (para ter de novo é preciso importar o arquivo). Clientes Banescor não perde nada.', function () {
+            pedir("{% url 'banestes1_excluir' %}", TODOS ? { todos: true, colunas: filtrosAtuais() } : { ids: Array.from(MARCADOS) }).then(function (d) {
+                if (!d.ok) { avisoElegante(d.erro || 'Não foi possível excluir.', 'Excluir'); return; }
+                location.reload();
+            }).catch(function () { avisoElegante('Falha de conexão.', 'Excluir'); });
+        }, { titulo: 'Confirmar exclusão', textoConfirmar: 'Excluir', corBotao: 'danger' });
     }
 
     // ---- Envio do arquivo em pedaços (o completo passa de 600 MB)

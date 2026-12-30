@@ -1,4 +1,4 @@
-"""Banestes 1 (Base > Formulários): a base de clientes do banco, a importação do arquivo e o envio para Clientes."""
+"""Clientes do Banco (Base > Formulários): a base do banco, a importação do arquivo e o cruzamento com Clientes Banescor."""
 import json
 import os
 import re
@@ -13,7 +13,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from . import banestes1
-from .models import ClienteBanestes1, LoteBanestes1
+from .auditoria import registrar_auditoria_backend
+from .models import Cliente, ClienteBanestes1, LoteBanestes1
 from .views_consulta_cnpj import _nivel
 
 TAMANHO_MAX = 4 * 1024 ** 3
@@ -25,6 +26,9 @@ CONTAGENS = {
                                ('linhas_invalidas', 'linhas fora do layout')],
     LoteBanestes1.ENVIO: [('criados', 'criados em Clientes'), ('atualizados', 'completados'), ('sem_mudanca', 'já estavam iguais'),
                           ('repetidos', 'CPF/CNPJ repetido (foi o cadastro mais atual)')],
+    LoteBanestes1.CRUZAMENTO: [('atualizados', 'atualizados com dados do banco'), ('sem_mudanca', 'já estavam atualizados'),
+                               ('nao_achou', 'CPF que não está no banco'), ('nome_diferente', 'nome diferente no banco (não mexi)'),
+                               ('sem_cpf', 'CNPJ ou sem CPF')],
 }
 
 
@@ -52,11 +56,12 @@ def lista_banestes1(request):
     banestes1.garantir_worker()          # retoma o trabalho se o sistema foi reiniciado no meio
     por_envio = dict(ClienteBanestes1.objects.order_by().values_list('envio').annotate(q=Count('id')))
     return render(request, 'core/base/formularios/banestes1.html', {
-        'pode_editar': nivel >= 2,
-        'pode_transferir': nivel >= 2 and _nivel(request.user, 'base_form_clientes') >= 2,
-        'a_transferir': por_envio.get(ClienteBanestes1.PENDENTE, 0),
-        'total': sum(por_envio.values()), 'colunas': banestes1.COLUNAS,
-        'por_envio': [(nome, por_envio.get(codigo, 0)) for codigo, nome in ClienteBanestes1.ENVIO_CHOICES],
+        'pode_editar': nivel >= 2, 'pode_excluir': nivel >= 3,
+        'total': sum(por_envio.values()) - por_envio.get(ClienteBanestes1.REPETIDO, 0), 'colunas': banestes1.COLUNAS,
+        'contagens': [('cruzados com Clientes Banescor', Cliente.objects.filter(banco__isnull=False).count()),
+                      ('sem CPF/CNPJ válido', por_envio.get(ClienteBanestes1.SEM_DOC, 0)),
+                      ('CNPJ com letras', por_envio.get(ClienteBanestes1.COM_LETRAS, 0)),
+                      ('cadastros repetidos do banco (ocultos)', por_envio.get(ClienteBanestes1.REPETIDO, 0))],
     })
 
 
@@ -71,19 +76,17 @@ def banestes1_dados(request):
         inicio, ordem = max(0, int(dados.get('inicio') or 0)), str(dados.get('ordem') or '')
     except (ValueError, TypeError):
         return JsonResponse({'erro': 'Pedido inválido.'}, status=400)
-    total = ClienteBanestes1.objects.count()
-    consulta = banestes1.filtrar(ClienteBanestes1.objects.all(), filtros)
+    total = banestes1.visiveis().count()
+    consulta = banestes1.filtrar(banestes1.visiveis(), filtros)
     filtrados = consulta.count() if filtros.get('colunas') else total
     campos = [banestes1.campo_da_coluna(c) for c in banestes1.COLUNAS]
     # Primeiro só os ids da página (rápido mesmo na última), depois os dados deles
     ids = list(banestes1.ordenar(consulta, ordem, bool(dados.get('decrescente'))).values_list('id', flat=True)[inicio:inicio + POR_PAGINA])
     achados = {li['id']: li for li in banestes1.filtrar(ClienteBanestes1.objects.filter(id__in=ids), {'lote': filtros.get('lote')})
-               .order_by().values('id', 'envio', *campos)}
-    linhas = [{'id': id_, 'pendente': achados[id_]['envio'] == ClienteBanestes1.PENDENTE,
-               **{c: banestes1.mostrar(c, achados[id_][campo]) for c, campo in zip(banestes1.COLUNAS, campos)}}
+               .order_by().values('id', *campos)}
+    linhas = [{'id': id_, **{c: banestes1.mostrar(c, achados[id_][campo]) for c, campo in zip(banestes1.COLUNAS, campos)}}
               for id_ in ids if id_ in achados]
-    return JsonResponse({'linhas': linhas, 'total': total, 'filtrados': filtrados,
-                         'a_transferir': banestes1.a_enviar(filtros).count()})
+    return JsonResponse({'linhas': linhas, 'total': total, 'filtrados': filtrados})
 
 
 @login_required
@@ -169,40 +172,57 @@ def banestes1_enviar_parte(request):
 
 @login_required
 @require_POST
-def banestes1_transferir(request):
-    """Botão "Transferir para Clientes": os marcados na tela ou todos os do filtro que ainda não foram."""
-    if _nivel(request.user, 'base_form_banestes1') < 2 or _nivel(request.user, 'base_form_clientes') < 2:
-        return JsonResponse({'ok': False, 'erro': 'Você precisa de permissão de edição em Banestes 1 e em Clientes.'}, status=403)
-    if LoteBanestes1.objects.filter(status__in=[LoteBanestes1.NA_FILA, LoteBanestes1.PROCESSANDO]).exists():
-        return JsonResponse({'ok': False, 'erro': 'Já tem um processamento em andamento. Espere ele terminar.'}, status=409)
-    dados, filtros = _pedido(request)
-    ids = [x for x in dados.get('ids') or [] if isinstance(x, int)]
-    if ids:
-        filtros = {'ids': ids[:MAXIMO_MARCADOS]}
-    total = banestes1.a_enviar(filtros).count()
-    if not total:
-        return JsonResponse({'ok': False, 'erro': 'Nenhum dos clientes escolhidos está "A transferir".'}, status=400)
-    LoteBanestes1.objects.create(tipo=LoteBanestes1.ENVIO, filtros=filtros, total=total, usuario=request.user)
+def banestes1_cruzar(request):
+    """Botão "Cruzar com o banco" de Clientes Banescor (o cruzamento também roda sozinho a cada importação)."""
+    if _nivel(request.user, 'base_form_clientes') < 2:
+        return JsonResponse({'ok': False, 'erro': 'Seu nível de acesso permite apenas consultar.'}, status=403)
+    if not ClienteBanestes1.objects.exists():
+        return JsonResponse({'ok': False, 'erro': 'O card Clientes do Banco ainda está vazio. Importe o arquivo do banco primeiro.'}, status=400)
+    banestes1.pedir_cruzamento(request.user)
     banestes1.garantir_worker()
-    return JsonResponse({'ok': True, 'total': total})
+    return JsonResponse({'ok': True})
+
+
+@login_required
+@require_POST
+def banestes1_excluir(request):
+    """Botão Excluir: os marcados na tela, ou todos os do filtro quando a caixinha do topo está marcada."""
+    if _nivel(request.user, 'base_form_banestes1') < 3:
+        return JsonResponse({'ok': False, 'erro': 'Só quem tem nível Gestor pode excluir.'}, status=403)
+    if LoteBanestes1.objects.filter(status__in=[LoteBanestes1.NA_FILA, LoteBanestes1.PROCESSANDO]).exists():
+        return JsonResponse({'ok': False, 'erro': 'Tem uma importação ou um cruzamento em andamento. Espere terminar.'}, status=409)
+    dados, filtros = _pedido(request)
+    if dados.get('todos') is True:
+        consulta = banestes1.filtrar(banestes1.visiveis(), filtros)
+    else:
+        ids = [x for x in dados.get('ids') or [] if isinstance(x, int)][:MAXIMO_MARCADOS]
+        consulta = banestes1.visiveis().filter(id__in=ids)
+    qtd = banestes1.excluir(consulta)
+    if not qtd:
+        return JsonResponse({'ok': False, 'erro': 'Nenhum cliente marcado.'}, status=400)
+    registrar_auditoria_backend(usuario=request.user, acao='Excluiu', detalhe=f'Clientes do Banco ({qtd} registos)')
+    return JsonResponse({'ok': True, 'total': qtd})
 
 
 @login_required
 def banestes1_progresso(request):
+    consulta = LoteBanestes1.objects.select_related('usuario')
     if _nivel(request.user, 'base_form_banestes1') == 0:
-        return JsonResponse({'ok': False}, status=403)
+        if _nivel(request.user, 'base_form_clientes') == 0:
+            return JsonResponse({'ok': False}, status=403)
+        consulta = consulta.filter(tipo=LoteBanestes1.CRUZAMENTO)       # quem só vê Clientes Banescor
     banestes1.garantir_worker()
     lotes = []
-    for lote in LoteBanestes1.objects.select_related('usuario')[:6]:
+    for lote in consulta[:6]:
         feito = lote.posicao if lote.tipo == LoteBanestes1.IMPORTACAO else lote.resumo.get('lidos', 0)
         terminou = lote.status == LoteBanestes1.CONCLUIDO
         lotes.append({
-            'titulo': lote.arquivo if lote.tipo == LoteBanestes1.IMPORTACAO else 'Envio para Clientes',
+            'titulo': lote.arquivo if lote.tipo == LoteBanestes1.IMPORTACAO else lote.get_tipo_display(),
             'detalhe': ('Base completa' if lote.carga_completa else 'Alterações') if lote.tipo == LoteBanestes1.IMPORTACAO else '',
             'quando': lote.criado_em.astimezone().strftime('%d/%m/%Y %H:%M'), 'usuario': lote.usuario.username if lote.usuario else '',
-            'status': lote.status, 'status_nome': lote.get_status_display(), 'mensagem': lote.mensagem,
+            'tipo': lote.tipo, 'status': lote.status, 'status_nome': lote.get_status_display(), 'mensagem': lote.mensagem,
             'pct': 100 if terminou else min(99, feito * 100 // lote.total) if lote.total else 0,
             'contagens': [[nome, lote.resumo[chave]] for chave, nome in CONTAGENS[lote.tipo] if lote.resumo.get(chave)],
         })
-    ativo = LoteBanestes1.objects.filter(status__in=[LoteBanestes1.NA_FILA, LoteBanestes1.PROCESSANDO]).exists()
+    ativo = consulta.filter(status__in=[LoteBanestes1.NA_FILA, LoteBanestes1.PROCESSANDO]).exists()
     return JsonResponse({'ok': True, 'lotes': lotes, 'ativo': ativo})
